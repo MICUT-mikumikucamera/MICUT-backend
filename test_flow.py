@@ -43,12 +43,14 @@ def post(photo=JPG, **changes):
 
 # API 흐름 테스트에서는 외부 AI 대신 테스트용 합성 결과를 쓴다.
 piped = []  # 합성에 넘긴 사람 (Person)
+job_ids = []  # 합성에 넘긴 --job-id
 ai_json = None  # 있으면 합성 결과와 함께 result.json으로 쓴다
 
 
-def stub_pipeline(photo, out, person):
+def stub_pipeline(photo, out, person, job_id=None):
     assert photo.read_bytes() == JPG
     piped.append(person)
+    job_ids.append(job_id)
     image = out / "composite" / "composite_depth.png"
     image.parent.mkdir(parents=True)
     shutil.copyfile(ROOT / "samples" / "cafe-composite.png", image)
@@ -72,6 +74,7 @@ def stub_retry(photo, out, candidate):
 
 fake_ai.run_pipeline = stub_pipeline
 fake_ai.run_retry = stub_retry
+real_read_card_id = fake_ai.read_card_id
 # 인물 선택 전의 흐름 테스트는 사람이 없는 사진으로 한다 (선택 없이 바로 done). 인물 선택은 아래에서 따로.
 fake_people = fake_ai.detect_people
 fake_ai.detect_people = lambda photo: People(status="no_person", people=[])
@@ -411,13 +414,27 @@ jid = submit()
 assert c.get(f"/api/v1/jobs/{jid}").json()["retries_left"] == 0 and not photo_exists(jid)
 assert c.post(f"/api/v1/jobs/{jid}/retry").status_code == 409
 
+# AI 결과 읽기 (ai/BACKEND.md 2·4·5번): 시도마다 다른 --job-id, result.json의 card_id·tags
+fake_ai.read_card_id = real_read_card_id
+ai_json = {"card_id": "v_sign", "tags": ["indoor"]}
+jid = submit()
+job = c.get(f"/api/v1/jobs/{jid}").json()
+assert job["result"]["tags"] == ["indoor"] and job_ids[-1] == f"{jid}-1"
+with tempfile.TemporaryDirectory() as d:
+    assert fake_ai.read_card_id(Path(d)) is None                           # result.json 없음
+    (Path(d) / "result.json").write_text(json.dumps(ai_json), encoding="utf-8")
+    assert fake_ai.read_card_id(Path(d)) == "v_sign"
+    (Path(d) / "result.json").write_text(json.dumps({"card_id": None}), encoding="utf-8")
+    assert fake_ai.read_card_id(Path(d)) is None                           # 컬렉션 밖 포즈
+ai_json = None
+
 # 실패 재시도도 같은 5번에 들어간다: 5번째 시도가 실패하면 retryable false
 jid = submit()
 make_failed(jid)
 job = store.get_job(jid)
 job.attempt = 4
 store.save_job(job)
-fake_ai.run_pipeline = lambda photo, out, person: JobError(code="RENDER_FAILED", message="렌더링 단계에서 실패했어요.", retryable=True)
+fake_ai.run_pipeline = lambda photo, out, person, job_id=None: JobError(code="RENDER_FAILED", message="렌더링 단계에서 실패했어요.", retryable=True)
 assert c.post(f"/api/v1/jobs/{jid}/retry").status_code == 200
 job = c.get(f"/api/v1/jobs/{jid}").json()
 assert job["status"] == "failed" and job["attempt"] == 5 and job["error"]["retryable"] is False
