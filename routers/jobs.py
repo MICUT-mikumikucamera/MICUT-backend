@@ -13,14 +13,14 @@ import files
 import store
 from errors import AppError
 from routers.auth import owner
-from schemas import Capture, Crop, Job, Person
+from schemas import MAX_ATTEMPTS, Capture, Crop, Job, Person
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
 
 KST = timezone(timedelta(hours=9))
 MAX_SIZE = 10 * 1024 * 1024
 DISCARD_AFTER = timedelta(hours=24)
-HIDDEN = {"device_id"}  # 작업 응답에 기기 ID·계정은 내보내지 않는다.
+HIDDEN = {"device_id", "candidates"}  # 작업 응답에 기기 ID·계정, AI 내부 후보 id는 내보내지 않는다.
 
 
 def delete_photo(job: Job) -> None:
@@ -41,7 +41,8 @@ def load_job(job_id: str) -> Job:
         raise AppError("JOB_NOT_FOUND")
     if job.status == "failed" and job.error.retryable and datetime.now(KST) - job.updated_at > DISCARD_AFTER:
         discard(job)
-    if job.status == "done" or (job.status == "failed" and not job.error.retryable):
+    # 다시 뽑기에 원본이 필요해서(AI가 같은 사진으로 첫 실행 결과를 찾음) 다시 뽑을 수 있는 동안은 남긴다.
+    if (job.status == "done" and not job.retries_left) or (job.status == "failed" and not job.error.retryable):
         delete_photo(job)
     return job
 
@@ -110,15 +111,20 @@ def read_job(job_id: str):
 @router.post("/{job_id}/retry", response_model=Job, response_model_exclude=HIDDEN)
 def retry_job(job_id: str, background_tasks: BackgroundTasks):
     job = load_job(job_id)
-    if job.status != "failed" or not job.error.retryable:
+    if job.status == "done" and job.retries_left:  # 다시 뽑기: AI가 남겨 둔 후보 중 다음 것으로, 이전 결과는 끝날 때까지 둔다
+        job.status = "processing"
+        task = (fake_ai.reroll, job_id, job.attempt + 1, job.candidates.pop(0))
+    elif job.status == "failed" and job.error.retryable and job.attempt < MAX_ATTEMPTS:
+        job.status = "pending"
+        # TODO(박유진): 시연이 끝나면 fake_ai.run 대신 실제 AI 처리를 시작
+        task = (fake_ai.run, job_id)
+    else:
         raise AppError("RETRY_NOT_ALLOWED")
-    job.status = "pending"
-    job.error = None
     job.attempt += 1
+    job.error = None
     job.updated_at = datetime.now(KST)
     store.save_job(job)
-    # TODO(박유진): 시연이 끝나면 fake_ai.run 대신 실제 AI 처리를 시작
-    background_tasks.add_task(fake_ai.run, job_id)
+    background_tasks.add_task(*task)
     return job
 
 

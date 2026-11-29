@@ -18,6 +18,7 @@ os.chdir(tmp)
 sys.path.insert(0, str(ROOT))
 
 import io  # noqa: E402
+import json  # noqa: E402
 
 from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
@@ -42,6 +43,7 @@ def post(photo=JPG, **changes):
 
 # API 흐름 테스트에서는 외부 AI 대신 테스트용 합성 결과를 쓴다.
 piped = []  # 합성에 넘긴 사람 (Person)
+ai_json = None  # 있으면 합성 결과와 함께 result.json으로 쓴다
 
 
 def stub_pipeline(photo, out, person):
@@ -50,9 +52,26 @@ def stub_pipeline(photo, out, person):
     image = out / "composite" / "composite_depth.png"
     image.parent.mkdir(parents=True)
     shutil.copyfile(ROOT / "samples" / "cafe-composite.png", image)
+    if ai_json:
+        (out / "result.json").write_text(json.dumps(ai_json), encoding="utf-8")
+
+
+rerolled = []  # 다시 뽑기에 넘긴 후보 id
+reroll_fails = set()
+
+
+def stub_retry(photo, out, candidate):
+    assert photo.read_bytes() == JPG  # 다시 뽑기에도 같은 원본을 넘긴다
+    rerolled.append(candidate)
+    if candidate in reroll_fails:
+        return JobError(code="RENDER_FAILED", message="렌더링 단계에서 실패했어요.", retryable=True)
+    image = out / "composite" / "composite_depth.png"
+    image.parent.mkdir(parents=True)
+    shutil.copyfile(ROOT / "samples" / "cafe-composite.png", image)
 
 
 fake_ai.run_pipeline = stub_pipeline
+fake_ai.run_retry = stub_retry
 # 인물 선택 전의 흐름 테스트는 사람이 없는 사진으로 한다 (선택 없이 바로 done). 인물 선택은 아래에서 따로.
 fake_people = fake_ai.detect_people
 fake_ai.detect_people = lambda photo: People(status="no_person", people=[])
@@ -341,6 +360,69 @@ fake_ai.detect_people = lambda photo: (_ for _ in ()).throw(AssertionError("인�
 assert c.post(f"/api/v1/jobs/{jid}/retry").status_code == 200
 job = c.get(f"/api/v1/jobs/{jid}").json()
 assert job["status"] == "done" and job["person"]["person_id"] == "p0" and piped[-1].person_id == "p0"
+
+# 다시 뽑기: done 작업을 재시도하면 AI가 남겨 둔 후보를 앞에서부터 쓴다. 처음 포함 5번까지
+fake_ai.detect_people = lambda photo: People(status="no_person", people=[])
+ai_json = {"retry": {"remaining_candidates": ["c1", "c2", "c3", "c4", "c5"]}}
+fake_ai.read_card_id = lambda out: "v_sign"
+r = c.post("/api/v1/jobs", files={"photo": ("a.jpg", JPG, "image/jpeg")}, data=FIELDS, headers=DEV)
+jid = r.json()["job_id"]
+job = c.get(f"/api/v1/jobs/{jid}").json()
+first = job["result"]
+assert job["status"] == "done" and job["retries_left"] == 4 and "candidates" not in job
+assert first["card_ids"] == ["v_sign"]
+assert photo_exists(jid)                                                 # 다시 뽑을 수 있는 동안 원본은 남는다
+
+fake_ai.read_card_id = lambda out: "kiss"
+r = c.post(f"/api/v1/jobs/{jid}/retry")
+assert r.status_code == 200, r.text
+assert r.json()["status"] == "processing" and r.json()["attempt"] == 2
+assert r.json()["result"] == first and r.json()["retries_left"] == 3   # 끝날 때까지 이전 결과가 남는다
+job = c.get(f"/api/v1/jobs/{jid}").json()
+assert job["status"] == "done" and job["error"] is None and rerolled == ["c1"]
+assert job["result"]["image_url"] == f"/results/{jid}-2.png"
+assert job["result"]["card_ids"] == ["kiss"] and job["result"]["new_card_ids"] == ["kiss"]  # 새 후보의 카드도 얻는다
+
+# 다시 뽑기가 실패하면 이전 결과로 done, error에 이유. 횟수는 쓴다.
+reroll_fails.add("c2")
+before = job["result"]
+c.post(f"/api/v1/jobs/{jid}/retry")
+job = c.get(f"/api/v1/jobs/{jid}").json()
+assert job["status"] == "done" and job["result"] == before and job["error"]["code"] == "RENDER_FAILED"
+assert job["retries_left"] == 2
+
+for _ in range(2):
+    assert c.post(f"/api/v1/jobs/{jid}/retry").status_code == 200
+job = c.get(f"/api/v1/jobs/{jid}").json()
+assert rerolled == ["c1", "c2", "c3", "c4"] and job["retries_left"] == 0 and job["attempt"] == 5  # c5는 남지만 5번 끝
+assert job["result"]["image_url"] == f"/results/{jid}-5.png" and job["error"] is None
+assert not photo_exists(jid)                                             # 더 못 뽑으면 원본 삭제
+r = c.post(f"/api/v1/jobs/{jid}/retry")
+assert r.status_code == 409 and r.json()["error"]["code"] == "RETRY_NOT_ALLOWED"
+
+# 후보가 적으면 그만큼만, 없으면 바로 원본 삭제
+ai_json = {"retry": {"remaining_candidates": ["x1"]}}
+jid = submit()
+assert c.get(f"/api/v1/jobs/{jid}").json()["retries_left"] == 1
+assert c.post(f"/api/v1/jobs/{jid}/retry").status_code == 200
+assert c.get(f"/api/v1/jobs/{jid}").json()["retries_left"] == 0 and not photo_exists(jid)
+ai_json = None
+jid = submit()
+assert c.get(f"/api/v1/jobs/{jid}").json()["retries_left"] == 0 and not photo_exists(jid)
+assert c.post(f"/api/v1/jobs/{jid}/retry").status_code == 409
+
+# 실패 재시도도 같은 5번에 들어간다: 5번째 시도가 실패하면 retryable false
+jid = submit()
+make_failed(jid)
+job = store.get_job(jid)
+job.attempt = 4
+store.save_job(job)
+fake_ai.run_pipeline = lambda photo, out, person: JobError(code="RENDER_FAILED", message="렌더링 단계에서 실패했어요.", retryable=True)
+assert c.post(f"/api/v1/jobs/{jid}/retry").status_code == 200
+job = c.get(f"/api/v1/jobs/{jid}").json()
+assert job["status"] == "failed" and job["attempt"] == 5 and job["error"]["retryable"] is False
+assert c.post(f"/api/v1/jobs/{jid}/retry").status_code == 409
+fake_ai.run_pipeline = stub_pipeline
 
 store.conn.close()
 os.chdir(ROOT)
