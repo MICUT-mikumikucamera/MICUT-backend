@@ -79,9 +79,8 @@ def ai_result(out: Path) -> dict:
 
 
 def read_card_id(out: Path) -> str | None:
-    """AI가 정한 카드 id. 컬렉션에 없는 포즈면 None."""
-    # TODO(박유진): run.py 결과에서 card_id를 읽는다. 11/19 AI 연결 때 위치(파일, 키)를 정해 채운다.
-    return None
+    """AI가 정한 카드 id (result.json의 card_id). 컬렉션에 없는 포즈면 None."""
+    return ai_result(out).get("card_id")
 
 
 def save_result(job_id: str, attempt: int, out: Path) -> tuple[JobResult, str | None] | None:

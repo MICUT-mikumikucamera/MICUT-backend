@@ -72,6 +72,14 @@ def stub_retry(photo, out, candidate):
 
 fake_ai.run_pipeline = stub_pipeline
 fake_ai.run_retry = stub_retry
+
+# card_id는 run.py의 result.json에서 읽는다. 컬렉션 밖 포즈(null)나 파일이 없으면 None
+out = Path(tmp) / "card"
+out.mkdir()
+assert fake_ai.read_card_id(out) is None
+for card_id in ("kiss", None):
+    (out / "result.json").write_text(json.dumps({"card_id": card_id}), encoding="utf-8")
+    assert fake_ai.read_card_id(out) == card_id
 # 인물 선택 전의 흐름 테스트는 사람이 없는 사진으로 한다 (선택 없이 바로 done). 인물 선택은 아래에서 따로.
 fake_people = fake_ai.detect_people
 fake_ai.detect_people = lambda photo: People(status="no_person", people=[])
