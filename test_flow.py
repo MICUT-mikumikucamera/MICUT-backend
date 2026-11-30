@@ -75,6 +75,14 @@ def stub_retry(photo, out, candidate):
 fake_ai.run_pipeline = stub_pipeline
 fake_ai.run_retry = stub_retry
 real_read_card_id = fake_ai.read_card_id
+
+# card_id는 run.py의 result.json에서 읽는다. 컬렉션 밖 포즈(null)나 파일이 없으면 None
+out = Path(tmp) / "card"
+out.mkdir()
+assert fake_ai.read_card_id(out) is None
+for card_id in ("kiss", None):
+    (out / "result.json").write_text(json.dumps({"card_id": card_id}), encoding="utf-8")
+    assert fake_ai.read_card_id(out) == card_id
 # 인물 선택 전의 흐름 테스트는 사람이 없는 사진으로 한다 (선택 없이 바로 done). 인물 선택은 아래에서 따로.
 fake_people = fake_ai.detect_people
 fake_ai.detect_people = lambda photo: People(status="no_person", people=[])
@@ -414,18 +422,13 @@ jid = submit()
 assert c.get(f"/api/v1/jobs/{jid}").json()["retries_left"] == 0 and not photo_exists(jid)
 assert c.post(f"/api/v1/jobs/{jid}/retry").status_code == 409
 
-# AI 결과 읽기 (ai/BACKEND.md 2·4·5번): 시도마다 다른 --job-id, result.json의 card_id·tags
+# AI 결과 읽기 (ai/BACKEND.md 2·4·5번): 시도마다 다른 --job-id, result.json의 card_id·tags로 결과까지
 fake_ai.read_card_id = real_read_card_id
 ai_json = {"card_id": "v_sign", "tags": ["indoor"]}
 jid = submit()
 job = c.get(f"/api/v1/jobs/{jid}").json()
 assert job["result"]["tags"] == ["indoor"] and job_ids[-1] == f"{jid}-1"
-with tempfile.TemporaryDirectory() as d:
-    assert fake_ai.read_card_id(Path(d)) is None                           # result.json 없음
-    (Path(d) / "result.json").write_text(json.dumps(ai_json), encoding="utf-8")
-    assert fake_ai.read_card_id(Path(d)) == "v_sign"
-    (Path(d) / "result.json").write_text(json.dumps({"card_id": None}), encoding="utf-8")
-    assert fake_ai.read_card_id(Path(d)) is None                           # 컬렉션 밖 포즈
+assert job["result"]["card_ids"] == ["v_sign"]
 ai_json = None
 
 # 실패 재시도도 같은 5번에 들어간다: 5번째 시도가 실패하면 retryable false

@@ -97,7 +97,7 @@ def ai_result(out: Path) -> dict:
 
 
 def read_card_id(out: Path) -> str | None:
-    """AI가 정한 카드 id (result.json의 card_id, ai/BACKEND.md 4번). 컬렉션에 없는 포즈면 None."""
+    """AI가 정한 카드 id (result.json의 card_id). 컬렉션에 없는 포즈면 None."""
     return ai_result(out).get("card_id")
 
 
