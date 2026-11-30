@@ -28,15 +28,33 @@ FAKE_PEOPLE = {
 }
 
 
+def python() -> str:
+    """run.py를 부를 파이썬. AI 패키지가 설치된 가상환경(MICUT_PYTHON), 없으면 백엔드 파이썬 (ai/BACKEND.md 1번)."""
+    return os.environ.get("MICUT_PYTHON") or sys.executable
+
+
 def detect_people(photo: bytes) -> People:
-    """AI 사람 인식 결과 (people.json)."""
-    # TODO(신소연): 사람 인식 AI 연결. 그 전까지는 모든 사진에 가짜 목록
-    return People.model_validate(FAKE_PEOPLE)
+    """AI 사람 인식 결과 (people.json, ai/BACKEND.md 3번). MICUT_RUN_SCRIPT가 없으면(가짜 모드) 가짜 목록."""
+    if not os.environ.get("MICUT_RUN_SCRIPT"):
+        return People.model_validate(FAKE_PEOPLE)
+    with TemporaryDirectory(dir=".", ignore_cleanup_errors=True) as work:
+        img = Path(work).resolve() / "photo.jpg"
+        img.write_bytes(photo)
+        run = subprocess.run([python(), "-X", "utf8", os.environ["MICUT_RUN_SCRIPT"], "--stage", "people",
+                              "--photo", img, "--out", Path(work).resolve() / "output"],
+                             stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
+    lines = run.stdout.strip().splitlines()
+    if run.returncode != 0 or not lines:
+        raise ValueError("people stage failed")
+    return People.model_validate_json(lines[-1])  # 마지막 줄 = people.json
 
 
-def run_pipeline(photo: Path, out: Path, person: Person) -> JobError | None:
-    return run_ai(out, "--photo", photo, "--model", os.environ["MICUT_MODEL"],
-                  "--blender", os.environ["BLENDER_BIN"],
+def run_pipeline(photo: Path, out: Path, person: Person, job_id: str | None = None) -> JobError | None:
+    # --model·--blender는 run.py가 받기만 한다(ai/model/miku.vrm 사용). 설정돼 있을 때만 넘긴다.
+    extra = [x for k, flag in (("MICUT_MODEL", "--model"), ("BLENDER_BIN", "--blender")) if os.environ.get(k)
+             for x in (flag, os.environ[k])]
+    # --job-id: 1등을 점수 가중 랜덤으로 고르는 시드. 안 넘기면 같은 사진은 늘 같은 결과 (ai/BACKEND.md 2번)
+    return run_ai(out, "--photo", photo, *extra, *(["--job-id", job_id] if job_id else []),
                   *(["--person", person.person_id] if person.mode == "human" else ["--solo"]))
 
 
@@ -50,7 +68,7 @@ def run_retry(photo: Path, out: Path, candidate: str) -> JobError | None:
 
 
 def run_ai(out: Path, *args) -> JobError | None:
-    command = [sys.executable, "-X", "utf8", os.environ["MICUT_RUN_SCRIPT"], "--out", out, *args]
+    command = [python(), "-X", "utf8", os.environ["MICUT_RUN_SCRIPT"], "--out", out, *args]
     run = subprocess.run(command, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
     if run.returncode == 0:
         return None
@@ -58,8 +76,8 @@ def run_ai(out: Path, *args) -> JobError | None:
     # run.py는 실행 직전에 단계 이름을 출력하고 상세 원인은 해당 단계의 로그에 남긴다.
     stages = run.stdout.splitlines()
     stage = stages[-1] if stages else ""
-    labels = {"geometry": "사진 분석", "model": "모델 준비", "placement": "배치",
-              "render": "렌더링", "compose": "합성"}
+    labels = {"geometry": "사진 분석", "people": "사람 인식", "candidates": "포즈 준비", "model": "모델 준비",
+              "placement": "배치", "render": "렌더링", "compose": "합성"}
     if stage not in labels:
         return JobError(code="INTERNAL_ERROR", message="통합 스크립트를 실행할 수 없어요.", retryable=True)
     if stage in ("geometry", "placement"):
@@ -93,7 +111,8 @@ def save_result(job_id: str, attempt: int, out: Path) -> tuple[JobResult, str | 
         return None
     name = f"{job_id}-{attempt}.png"
     files.save("results", name, image.read_bytes())
-    return JobResult(image_url=f"/results/{name}", tags=[], card_ids=[]), read_card_id(out)
+    tags = ai_result(out).get("tags") or []  # 사진 태그 (ai/BACKEND.md 5번): indoor, outdoor, night, sea, sky, stage
+    return JobResult(image_url=f"/results/{name}", tags=tags, card_ids=[]), read_card_id(out)
 
 
 def run(job_id: str) -> None:
@@ -131,7 +150,8 @@ def run(job_id: str) -> None:
 def compose(job_id: str, attempt: int) -> None:
     """job.person을 따라 미쿠를 합성한다. 상태는 processing이어야 한다."""
     person = store.get_job(job_id).person
-    execute(job_id, attempt, lambda photo, out: run_pipeline(photo, out, person), first=True)
+    # 시도마다 다른 시드 → 실패 재시도에서도 다른 1등 (ai/BACKEND.md 2번)
+    execute(job_id, attempt, lambda photo, out: run_pipeline(photo, out, person, f"{job_id}-{attempt}"), first=True)
 
 
 def reroll(job_id: str, attempt: int, candidate: str) -> None:
@@ -146,7 +166,8 @@ def execute(job_id: str, attempt: int, call, first: bool) -> None:
     saved = None
     candidates = None  # 첫 합성만 AI가 남긴 후보로 바꾼다. 다시 뽑기는 /retry가 이미 하나 꺼냈다.
     try:
-        with TemporaryDirectory(dir=".") as work:
+        # 윈도우에서 임시 폴더 정리가 실패해도 성공한 작업이 실패로 바뀌지 않게 (ai/BACKEND.md 6번)
+        with TemporaryDirectory(dir=".", ignore_cleanup_errors=True) as work:
             out = Path(work).resolve() / "output"  # run.py가 직접 생성한다.
             photo_name = Path(job.photo).name
             photo = Path(work).resolve() / photo_name
