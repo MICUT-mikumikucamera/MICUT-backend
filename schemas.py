@@ -1,9 +1,10 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 DEVICE_ID = r"^[A-Za-z0-9_-]{1,64}$"  # X-Device-Id 헤더 형식
+MAX_ATTEMPTS = 5  # 사진 하나당 처음 1번 + 재시도(실패 재시도·다시 뽑기 합쳐) 4번 (ai/BACKEND.md 8번, PM 11/18 결정)
 
 JobStatus = Literal["pending", "processing", "awaiting_person", "done", "failed"]
 
@@ -79,6 +80,13 @@ class Job(BaseModel):
     created_at: datetime
     updated_at: datetime
     device_id: str | None = None  # 컬렉션 주인: 접수 때 로그인한 계정, 아니면 X-Device-Id. 응답에는 넣지 않는다.
+    candidates: list[str] = []  # 다시 뽑기에 쓸 AI 후보 id (retry.remaining_candidates). 응답에는 넣지 않는다.
+
+    @computed_field
+    @property
+    def retries_left(self) -> int:
+        """done 작업을 다시 뽑을 수 있는 남은 횟수. 남은 후보와 남은 시도 중 적은 쪽"""
+        return max(0, min(len(self.candidates), MAX_ATTEMPTS - self.attempt))
 
 
 class CollectionPhoto(BaseModel):
