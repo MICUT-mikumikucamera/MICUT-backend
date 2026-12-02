@@ -4,7 +4,7 @@
 
 앱 → Render FastAPI → PostgreSQL 작업 대기열 → Runpod Serverless → Supabase Storage.
 
-- 브랜치: `codex/gpu-worker`. AI 소스는 `micut` 저장소의 `9c92831729f3b6f0e45272363c3469f799baa4af`이다.
+- 브랜치: `gpu-worker`. AI 소스는 `micut` 저장소의 `9c92831729f3b6f0e45272363c3469f799baa4af`이다.
 - Endpoint: `micut-demo-ai` / `i2ao99il0bhi7w`, Queue 방식.
 - Template: `micut-ai-serverless-v1` / `ta7s8wapbo`.
 - GPU: RTX 4090 24GB (`ADA_24`), 1개/worker, EU-RO-1, CUDA 12.8 이상.
