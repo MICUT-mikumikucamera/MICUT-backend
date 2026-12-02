@@ -4,7 +4,7 @@
 
 앱 → Render FastAPI → PostgreSQL 작업 대기열 → Runpod Serverless → Supabase Storage.
 
-- 브랜치: `gpu-worker`. AI 소스는 `micut` 저장소의 `9c92831729f3b6f0e45272363c3469f799baa4af`이다.
+- 브랜치: `gpu-worker`. AI 소스는 `micut` 저장소 `main`의 `3987ea4d2ea96673eb18006aa3ba78782e1138a6`이다.
 - Endpoint: `micut-demo-ai` / `i2ao99il0bhi7w`, Queue 방식.
 - Template: `micut-ai-serverless-v1` / `ta7s8wapbo`.
 - GPU: RTX 4090 24GB (`ADA_24`), 1개/worker, EU-RO-1, CUDA 12.8 이상.
@@ -58,9 +58,9 @@ Runpod Workers 목록의 `Idle`은 이미 중지된 비과금 준비 상태다. 
 
 - 시작 명령: `/bin/bash /runpod-volume/MICUT-serverless/deploy/serverless_start.sh`
 - 소스: `/runpod-volume/MICUT-serverless`
-- 런타임: `/runpod-volume/micut/runtime-serverless-v1.tar.gz`를 worker 로컬 `/opt/micut-runtime`으로 복원.
+- 런타임: `/runpod-volume/micut/runtime-serverless-v2.tar.gz`를 worker 로컬 `/opt/micut-runtime`으로 복원.
 - SDK: `runpod==2.4.1`.
-- 런타임 archive SHA-256: `48c044bd4f7e7090b379fe6375c4e1996663010fe8c28b4559ede7891a3d4f02`.
+- 런타임 archive SHA-256: `41ee66c5784bbd3e4fa962c4ca36e286f79dcc1493f8a4f3d6862ec690c1be83`. 볼륨의 `micut/runtime-serverless-v2.sha256`에도 기록했다. 이전 v1 archive는 롤백용으로 보존한다.
 - AI·모델·캐시: `/runpod-volume/micut`; 기존 절대 경로 호환을 위해 `/workspace/micut`으로 연결.
 - 임시 파일: `/tmp/micut-jobs`, 각 작업 뒤 정리.
 - 별도 SSH/Jupyter·공개 포트·상주 GPU DB 폴링 프로세스를 실행하지 않는다.
@@ -130,5 +130,35 @@ curl --fail --silent --show-error \
 운영 인수 기준은 실제 앱에서 결과 PNG 저장·다시 뽑기·데모 시간 종료 후 503·Runpod worker 0을 확인하는 것이다. 기존 운영 서버의 `MICUT_RUN_SCRIPT` 누락 오류는 Render에 AI를 설치하는 방식이 아니라 이 브랜치와 `serverless` 실행 모드를 배포하여 해결한다.
 
 기하 분석에는 EXIF 35mm 환산 초점거리가 필요하다. 운영에 임의의 `MICUT_DEFAULT_FOCAL35` 값을 적용하지 않는다. 테스트 샘플의 35mm 가정은 배포 시험에만 한정한다.
+
+### AI main 업데이트: v2 준비 상태
+
+`3987ea4`는 사람 사진에 v2(따라 하기·상호작용·셀카)를 먼저 적용하고, 설치 전·실패·낮은 점수에는 기존 v1으로 이어진다. API 인자, 결과 PNG 경로, 다시 뽑기 계약은 같다. Render 및 Runpod에 전달한 환경변수 이름과 endpoint ID는 변경하지 않는다.
+
+추가 패키지는 `deploy/requirements-ai-v2.txt`, 공개 모델 준비는 `deploy/prepare_ai_v2.py`가 담당한다. 기존 geo 환경의 PyTorch·NumPy 등 버전을 유지하고 MoGe-2, Multi-HMR, rembg 의존성을 추가한다. 모델은 네트워크 볼륨에 미리 저장하여 요청 중 재다운로드를 피한다. Multi-HMR 초기화 파일은 공식 체크포인트에 포함된 버퍼에서 복원한다.
+
+**SMPL-X는 별도 준비가 필요하다.** 사용 권한을 확보한 `SMPLX_NEUTRAL.npz`를 아래 경로에 배치한다. 모델 파일을 Git이나 런타임 archive에 포함하지 않는다.
+
+```text
+/runpod-volume/micut/pipeline/ai/v2/third_party/multi-hmr/models/smplx/SMPLX_NEUTRAL.npz
+```
+
+파일이 없으면 최신 코드도 v1으로 동작하며, v2 셀카 기능 활성화 완료로 간주하지 않는다. 파일 배치 후 GPU에서 v2 결과의 `engine: "ai-v2 (person follow)"`와 `v2-cand_` 다시 뽑기 성공을 확인한다. 위의 기존 GPU 요청 3건 검증은 **이전 v1 배포본**의 기록이다. v2는 EXIF가 없으면 자체 기본 초점거리를 사용하지만, v1 대체 실행까지 검증할 때는 촬영 원본을 사용한다.
+
+### 최신 main 배포 검증 (2026-12-03 KST)
+
+네트워크 볼륨의 AI 소스를 `3987ea4`로 교체하고 추가 패키지·공개 모델·v2 런타임을 배치했다. 기존 PyTorch·NumPy 등 핵심 패키지를 유지했고, geo 환경의 패키지 120개 의존성 검사와 MoGe/SMPL-X/rembg import를 통과했다. `ready({})`가 보고하는 누락 파일은 `SMPLX_NEUTRAL.npz` 하나다.
+
+최신 코드의 **v1 대체 실행**으로 실제 RTX 4090 요청 3건을 검증했다. 운영 DB·Storage 대신 격리된 시험 저장소를 사용했으므로 운영 앱 연결 검증과는 구별한다.
+
+| 작업 | Runpod request ID | 대기/준비 | 실행 | 결과 |
+| --- | --- | --- | --- | --- |
+| 사람 인식 | `824625c9-cbd5-4f63-bcf7-b8bb3a7075c0-u1` | 91.572초 | 9.591초 | `awaiting_person`, p0 감지 |
+| 합성 | `28ce7926-c2a7-473a-b891-03d96eb93166-u1` | 0.146초 | 99.926초 | `done`, PNG 562,858바이트 |
+| 실행 중 worker 0 확인 후 다시 뽑기 | `c402e59a-474d-468d-b169-4335193e2922-u1` | 1.244초 | 11.620초 | `done`, PNG 578,726바이트, flower_pose 카드 |
+
+이번 다시 뽑기는 FlashBoot로 같은 worker ID `j2pl0j0njuezap`가 재사용됐다. 합성 SHA-256은 `f6831df45e9cc7ea5e02f0f3a47b130ccc018efa38a8cbd8b9e918dd32c6a103`, 다시 뽑기는 `ad49865f37dd59cc322cd59fed5c63bf59391329668e62e6998baf283956e54b`이다. 증빙 JSON·PNG는 볼륨의 `micut/serverless-check-3987ea4/`에 보존했다.
+
+로컬 API 흐름 검사, 작업자 11개·서버리스 12개 검사도 통과했다. 이번 업데이트에서는 별도 PostgreSQL 검사를 재실행하지 않았다. v2의 인물 선택 완화 및 `v2-cand_` 캐시 다시 뽑기 계약은 합성 시험 캐시로 확인했다. **SMPL-X를 사용하는 v2 모델 추론은 아직 검증하지 못했다.**
 
 참고: [Serverless 설정](https://docs.runpod.io/serverless/endpoints/endpoint-configurations), [요금](https://docs.runpod.io/serverless/pricing), [handler](https://docs.runpod.io/serverless/workers/handler-functions).

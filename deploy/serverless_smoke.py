@@ -16,7 +16,7 @@ if any(os.environ.get(name) for name in ("DATABASE_URL", "SUPABASE_URL", "SUPABA
     raise RuntimeError("Never run the harness against production services")
 
 ROOT = Path(__file__).resolve().parent.parent
-WORK = Path("/runpod-volume/micut/serverless-check")
+WORK = Path("/runpod-volume/micut/serverless-check-3987ea4")
 WORK.mkdir(exist_ok=True)
 shutil.copytree(ROOT / "contracts", WORK / "contracts", dirs_exist_ok=True)
 os.chdir(WORK)
@@ -27,7 +27,7 @@ from schemas import Capture, Job, Person
 from serverless_handler import handler
 from worker import preflight
 
-JOB_ID = "serverless-smoke-person-20261203"
+JOB_ID = "serverless-smoke-person-3987ea4"
 
 
 def smoke(event):

@@ -12,16 +12,16 @@ index 5cff512..48fd24f 100644
  
  def detect_and_segment(img, labels):
 diff --git a/ai/run.py b/ai/run.py
-index 3703df0..5a49a90 100644
+index 6d955f8..9e91fb0 100644
 --- a/ai/run.py
 +++ b/ai/run.py
-@@ -157,7 +157,8 @@ def main():
-         print(json.dumps(people(R, c, photo), ensure_ascii=False))
+@@ -165,7 +165,8 @@ def main():
+         print(json.dumps(listing, ensure_ascii=False))
          return 0
  
 -    pid = "app_" + hashlib.sha1(photo.read_bytes()).hexdigest()[:10]
 +    namespace = os.environ.get("MICUT_CACHE_NAMESPACE", "")
 +    pid = "app_" + hashlib.sha1(photo.read_bytes() + namespace.encode()).hexdigest()[:16]
      run_dir = HERE / "runs" / pid
-     if a.candidate:
-         return retry_candidate(R, c, out, pid, a.candidate)
+     if a.candidate and a.candidate.startswith("v2-"):  # [12/3] v2 다시하기: 첫 실행에서 그려 둔 후보(합성까지 끝남)
+         sys.path.insert(0, str(HERE / "v2"))

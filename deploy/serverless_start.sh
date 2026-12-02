@@ -11,8 +11,8 @@ if [[ ! -e /workspace/micut ]]; then
     ln -s "$volume/micut" /workspace/micut
 fi
 [[ "$(readlink -f /workspace/micut)" == "$(readlink -f "$volume/micut")" ]]
-if [[ ! -x "$runtime/worker/bin/python" ]]; then
-    tar -xzf "$volume/micut/runtime-serverless-v1.tar.gz" -C /opt
+if [[ ! -x "$runtime/worker/bin/python" || "$(cat "$runtime/ai-v2-ready" 2>/dev/null || true)" != '3987ea4' ]]; then
+    tar -xzf "$volume/micut/runtime-serverless-v2.tar.gz" -C /opt
 fi
 export PATH="$runtime/node-v22.16.0-linux-x64/bin:$runtime/tools/bin:$PATH"
 export PLAYWRIGHT_BROWSERS_PATH="$runtime/chromium"
@@ -24,6 +24,8 @@ export MICUT_HUMAN_PYTHON="$runtime/human/bin/python"
 export MICUT_REQUIRE_CUDA=1
 export MICUT_WORK_DIR=/tmp/micut-jobs
 export HF_HOME=/workspace/micut/huggingface
+export TORCH_HOME=/workspace/micut/torch
+export U2NET_HOME=/workspace/micut/u2net
 export UV_CACHE_DIR=/workspace/micut/uv-cache
 export UV_PYTHON_INSTALL_DIR="$runtime/python"
 export UV_PYTHON="$MICUT_PYTHON"

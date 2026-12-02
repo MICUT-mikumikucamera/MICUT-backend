@@ -1,4 +1,4 @@
-"""Install the tested AI v1 snapshot and its missing official MediaPipe assets."""
+"""Install the pinned AI v1/v2 snapshot and its official MediaPipe assets."""
 import argparse
 import hashlib
 import os
@@ -7,7 +7,7 @@ import subprocess
 import urllib.request
 import zipfile
 
-REVISION = "9c92831729f3b6f0e45272363c3469f799baa4af"
+REVISION = "3987ea4d2ea96673eb18006aa3ba78782e1138a6"
 MODELS = {
     "pose_landmarker_heavy.task": "pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task",
     "gesture_recognizer.task": "gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",
