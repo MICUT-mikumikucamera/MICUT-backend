@@ -5,7 +5,7 @@ set -euo pipefail
 volume="${1:-/workspace}"
 release="${2:-$volume/MICUT-serverless}"
 runtime=/opt/micut-runtime
-target="$volume/micut/runtime-serverless-v2.tar.gz"
+target="$volume/micut/runtime-serverless-v2-cuda12.tar.gz"
 [[ -f "$volume/micut/runtime.tar.gz" && ! -e "$target" ]]
 tar -xzf "$volume/micut/runtime.tar.gz" -C /opt
 "$runtime/tools/bin/uv" pip install --python "$runtime/worker/bin/python" \
@@ -19,7 +19,7 @@ export HF_HOME="$volume/micut/huggingface"
 export TORCH_HOME="$volume/micut/torch"
 export U2NET_HOME="$volume/micut/u2net"
 "$runtime/geo/bin/python" "$release/deploy/prepare_ai_v2.py" "$volume/micut/pipeline/ai"
-printf '%s\n' '3987ea4' > "$runtime/ai-v2-ready"
+printf '%s\n' '3987ea4-ort126' > "$runtime/ai-v2-ready"
 tar -I 'gzip -1' -cf "$target.partial" -C /opt micut-runtime
 mv "$target.partial" "$target"
-sha256sum "$target" > "$volume/micut/runtime-serverless-v2.sha256"
+sha256sum "$target" > "$volume/micut/runtime-serverless-v2-cuda12.sha256"

@@ -58,9 +58,9 @@ Runpod Workers 목록의 `Idle`은 이미 중지된 비과금 준비 상태다. 
 
 - 시작 명령: `/bin/bash /runpod-volume/MICUT-serverless/deploy/serverless_start.sh`
 - 소스: `/runpod-volume/MICUT-serverless`
-- 런타임: `/runpod-volume/micut/runtime-serverless-v2.tar.gz`를 worker 로컬 `/opt/micut-runtime`으로 복원.
+- 런타임: `/runpod-volume/micut/runtime-serverless-v2-cuda12.tar.gz`를 worker 로컬 `/opt/micut-runtime`으로 복원.
 - SDK: `runpod==2.4.1`.
-- 런타임 archive SHA-256: `41ee66c5784bbd3e4fa962c4ca36e286f79dcc1493f8a4f3d6862ec690c1be83`. 볼륨의 `micut/runtime-serverless-v2.sha256`에도 기록했다. 이전 v1 archive는 롤백용으로 보존한다.
+- 런타임 archive SHA-256: `f989c35cf7b3fb078c0d6b4771980ae475e25f2bedaea981bfc9304e2bca9c2e`. 볼륨의 `micut/runtime-serverless-v2-cuda12.sha256`에도 기록했다. 이전 archive는 롤백용으로 보존한다.
 - AI·모델·캐시: `/runpod-volume/micut`; 기존 절대 경로 호환을 위해 `/workspace/micut`으로 연결.
 - 임시 파일: `/tmp/micut-jobs`, 각 작업 뒤 정리.
 - 별도 SSH/Jupyter·공개 포트·상주 GPU DB 폴링 프로세스를 실행하지 않는다.
@@ -137,7 +137,7 @@ curl --fail --silent --show-error \
 
 추가 패키지는 `deploy/requirements-ai-v2.txt`, 공개 모델 준비는 `deploy/prepare_ai_v2.py`가 담당한다. 기존 geo 환경의 PyTorch·NumPy 등 버전을 유지하고 MoGe-2, Multi-HMR, rembg 의존성을 추가한다. 모델은 네트워크 볼륨에 미리 저장하여 요청 중 재다운로드를 피한다. Multi-HMR 초기화 파일은 공식 체크포인트에 포함된 버퍼에서 복원한다.
 
-**SMPL-X는 별도 준비가 필요하다.** 사용 권한을 확보한 `SMPLX_NEUTRAL.npz`를 아래 경로에 배치한다. 모델 파일을 Git이나 런타임 archive에 포함하지 않는다.
+**현재 볼륨에는 SMPL-X 배치가 완료됐다.** 새 볼륨에서는 사용 권한을 확보한 `SMPLX_NEUTRAL.npz`를 아래 경로에 별도로 배치한다. 모델 파일을 Git이나 런타임 archive에 포함하지 않는다.
 
 ```text
 /runpod-volume/micut/pipeline/ai/v2/third_party/multi-hmr/models/smplx/SMPLX_NEUTRAL.npz
@@ -145,9 +145,9 @@ curl --fail --silent --show-error \
 
 파일이 없으면 최신 코드도 v1으로 동작하며, v2 셀카 기능 활성화 완료로 간주하지 않는다. 파일 배치 후 GPU에서 v2 결과의 `engine: "ai-v2 (person follow)"`와 `v2-cand_` 다시 뽑기 성공을 확인한다. 위의 기존 GPU 요청 3건 검증은 **이전 v1 배포본**의 기록이다. v2는 EXIF가 없으면 자체 기본 초점거리를 사용하지만, v1 대체 실행까지 검증할 때는 촬영 원본을 사용한다.
 
-### 최신 main 배포 검증 (2026-12-03 KST)
+### 최신 main 최초 배포 검증: SMPL-X 배치 전 (2026-12-03 KST)
 
-네트워크 볼륨의 AI 소스를 `3987ea4`로 교체하고 추가 패키지·공개 모델·v2 런타임을 배치했다. 기존 PyTorch·NumPy 등 핵심 패키지를 유지했고, geo 환경의 패키지 120개 의존성 검사와 MoGe/SMPL-X/rembg import를 통과했다. `ready({})`가 보고하는 누락 파일은 `SMPLX_NEUTRAL.npz` 하나다.
+네트워크 볼륨의 AI 소스를 `3987ea4`로 교체하고 추가 패키지·공개 모델·v2 런타임을 배치했다. 기존 PyTorch·NumPy 등 핵심 패키지를 유지했고, geo 환경의 패키지 120개 의존성 검사와 MoGe/SMPL-X/rembg import를 통과했다. 이 검사 당시에는 `SMPLX_NEUTRAL.npz`가 없어 v1 대체 실행을 확인했다.
 
 최신 코드의 **v1 대체 실행**으로 실제 RTX 4090 요청 3건을 검증했다. 운영 DB·Storage 대신 격리된 시험 저장소를 사용했으므로 운영 앱 연결 검증과는 구별한다.
 
@@ -159,6 +159,26 @@ curl --fail --silent --show-error \
 
 이번 다시 뽑기는 FlashBoot로 같은 worker ID `j2pl0j0njuezap`가 재사용됐다. 합성 SHA-256은 `f6831df45e9cc7ea5e02f0f3a47b130ccc018efa38a8cbd8b9e918dd32c6a103`, 다시 뽑기는 `ad49865f37dd59cc322cd59fed5c63bf59391329668e62e6998baf283956e54b`이다. 증빙 JSON·PNG는 볼륨의 `micut/serverless-check-3987ea4/`에 보존했다.
 
-로컬 API 흐름 검사, 작업자 11개·서버리스 12개 검사도 통과했다. 이번 업데이트에서는 별도 PostgreSQL 검사를 재실행하지 않았다. v2의 인물 선택 완화 및 `v2-cand_` 캐시 다시 뽑기 계약은 합성 시험 캐시로 확인했다. **SMPL-X를 사용하는 v2 모델 추론은 아직 검증하지 못했다.**
+로컬 API 흐름 검사, 작업자 11개·서버리스 12개 검사도 통과했다. 이번 업데이트에서는 별도 PostgreSQL 검사를 재실행하지 않았다. v2의 인물 선택 완화 및 `v2-cand_` 캐시 다시 뽑기 계약은 합성 시험 캐시로 확인했다. 이후 실제 v2 추론 결과는 아래와 같다.
+
+### SMPL-X 배치 후 실제 v2 검증 (2026-12-03 KST)
+
+사용자가 준비한 `SMPLX_NEUTRAL.npz`(108,752,058바이트)를 기존 모델 경로에 배치했다. 원본·업로드 파일 SHA-256이 `376021446ddc86e99acacd795182bbef903e61d33b76b9d8b359c2b0865bd992`로 일치하며 `ready({}) == (True, '')`를 확인했다.
+
+격리된 시험 저장소에서 실제 handler를 사용했고, 합성 결과의 `engine`이 `ai-v2 (person follow)`인지 검증했다. 인물 선택부터 v2 합성·캐시 다시 뽑기까지 통과했다.
+
+| 작업 | Runpod request ID | 대기/준비 | 실행 | 결과 |
+| --- | --- | --- | --- | --- |
+| 사람 인식 | `c761f665-638c-422e-9814-67f5ac989c60-u2` | 86.423초 | 11.028초 | `awaiting_person`, p0 감지 |
+| v2 합성 | `ddbb08a9-bda2-4a7f-be54-0f6dc8cf9457-u1` | 0.137초 | 59.034초 | `v2-cand_02`, PNG 491,353바이트 |
+| 실행 중 worker 0 확인 후 v2 다시 뽑기 | `673cfd49-826a-4ae5-ab68-ed53a415aa14-u2` | 1.676초 | 1.114초 | `v2-cand_00`, PNG 493,746바이트 |
+
+두 결과 PNG를 열어 확인했다. 합성 SHA-256은 `bf8fe28c70d6d68d390252c2055c5e30a4403c5f98e88aa40f7d51b8fb6b2653`, 다시 뽑기는 `d9b0a725ea41e96446607287e55f2882e7cdce60f875b2d8e318679a7be37474`이다. 증빙·AI 원본 result.json·v2 로그는 볼륨의 `micut/serverless-check-v2-3987ea4/`에 보존한다.
+
+첫 v2 검사에서 rembg의 ONNX Runtime 1.32가 CUDA 13 라이브러리를 요구해 배경 분리만 CPU로 실행됐다. [공식 CUDA 호환표](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html)에 맞춰 `onnxruntime-gpu==1.26.0`으로 고정했다. 기존 CUDA 12.8 이미지·PyTorch 및 운영 환경 변수 이름은 유지한다.
+
+수정된 런타임을 새 worker에 복원한 뒤 `phase: matte`로 동일한 U2Net 인물 분리 모델을 실행했다. 요청 `04591f4d-da17-4b49-86a8-1299a05a6167-u1`이 `COMPLETED`(대기/준비 161.935초, 실행 47.863초)였고, 실제 세션의 `CUDAExecutionProvider` 활성화를 확인했다. 분리 마스크는 20,855바이트 PNG, SHA-256은 `456230b4b17e1ce2a551f6dc9511ea1cab7a369bd0a57cc5645119130b11be45`다. 이 시간은 모델 최초 로딩을 포함하며 전체 합성 시간과 별개다.
+
+운영 Render·Supabase 연결과 실제 앱 로그인·업로드·저장은 여전히 팀원의 운영 설정 적용 후 검증해야 한다.
 
 참고: [Serverless 설정](https://docs.runpod.io/serverless/endpoints/endpoint-configurations), [요금](https://docs.runpod.io/serverless/pricing), [handler](https://docs.runpod.io/serverless/workers/handler-functions).
