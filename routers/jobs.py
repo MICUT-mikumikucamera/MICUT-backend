@@ -8,7 +8,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Form, UploadFile
 from PIL import Image
 from pydantic import ValidationError
 
-import fake_ai
+from ai_dispatch import dispatch
 import files
 import store
 from errors import AppError
@@ -28,10 +28,11 @@ def delete_photo(job: Job) -> None:
 
 
 def discard(job: Job) -> None:
+    expected = job.model_copy(deep=True)
     job.error.retryable = False
     job.updated_at = datetime.now(KST)
-    store.save_job(job)
-    delete_photo(job)
+    if store.replace_job(expected, job):
+        delete_photo(job)
 
 
 # ponytail: 24시간 discard는 그 작업을 조회할 때만 확인함. 다시 안 오는 작업의 원본은 남으니, 실제 AI가 실패를 내기 시작하면 주기적 정리 추가
@@ -97,9 +98,8 @@ def create_job(
         updated_at=now,
         device_id=owner_id,
     )
-    store.save_job(job)
-    # TODO(박유진): 시연이 끝나면 fake_ai.run 대신 실제 AI 처리를 시작
-    background_tasks.add_task(fake_ai.run, job_id)
+    store.save_with_task(job, "run")
+    dispatch(background_tasks, job_id)
     return job
 
 
@@ -111,26 +111,29 @@ def read_job(job_id: str):
 @router.post("/{job_id}/retry", response_model=Job, response_model_exclude=HIDDEN)
 def retry_job(job_id: str, background_tasks: BackgroundTasks):
     job = load_job(job_id)
+    expected = job.model_copy(deep=True)
+    candidate = None
     if job.status == "done" and job.retries_left:  # 다시 뽑기: AI가 남겨 둔 후보 중 다음 것으로, 이전 결과는 끝날 때까지 둔다
         job.status = "processing"
-        task = (fake_ai.reroll, job_id, job.attempt + 1, job.candidates.pop(0))
+        kind, candidate = "reroll", job.candidates.pop(0)
     elif job.status == "failed" and job.error.retryable and job.attempt < MAX_ATTEMPTS:
         job.status = "pending"
-        # TODO(박유진): 시연이 끝나면 fake_ai.run 대신 실제 AI 처리를 시작
-        task = (fake_ai.run, job_id)
+        kind = "run"
     else:
         raise AppError("RETRY_NOT_ALLOWED")
     job.attempt += 1
     job.error = None
     job.updated_at = datetime.now(KST)
-    store.save_job(job)
-    background_tasks.add_task(*task)
+    if not store.save_with_task(job, kind, candidate, expected):
+        raise AppError("RETRY_NOT_ALLOWED")
+    dispatch(background_tasks, job_id)
     return job
 
 
 @router.post("/{job_id}/person", response_model=Job, response_model_exclude=HIDDEN)
 def select_person(job_id: str, person: Person, background_tasks: BackgroundTasks):
     job = load_job(job_id)
+    expected = job.model_copy(deep=True)
     if job.status != "awaiting_person":
         raise AppError("PERSON_SELECT_NOT_ALLOWED")
     if person.mode == "human":
@@ -142,8 +145,9 @@ def select_person(job_id: str, person: Person, background_tasks: BackgroundTasks
     job.person = person
     job.status = "processing"
     job.updated_at = datetime.now(KST)
-    store.save_job(job)
-    background_tasks.add_task(fake_ai.compose, job_id, job.attempt)
+    if not store.save_with_task(job, "compose", expected=expected):
+        raise AppError("PERSON_SELECT_NOT_ALLOWED")
+    dispatch(background_tasks, job_id)
     return job
 
 

@@ -1,0 +1,13 @@
+*
+!*.py
+!requirements.txt
+!cards.json
+!contracts/
+!contracts/**
+!routers/
+!routers/**
+!deploy/
+!deploy/**
+deploy/.*env*
+**/__pycache__/
+**/*.pyc

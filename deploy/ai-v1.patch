@@ -1,0 +1,27 @@
+diff --git a/ai/geometry/pipeline.py b/ai/geometry/pipeline.py
+index 5cff512..48fd24f 100644
+--- a/ai/geometry/pipeline.py
++++ b/ai/geometry/pipeline.py
+@@ -489,6 +489,8 @@ def depth_validity(depth, pw=None):
+ # [MiCut AI v1 패키지] GPU가 있으면 cuda (Kaggle run_geo.py와 같은 치환을 미리 넣음)
+ import torch as _t
+ DEV = 'cuda' if _t.cuda.is_available() else 'cpu'
++if __import__('os').environ.get('MICUT_REQUIRE_CUDA') == '1' and DEV != 'cuda':
++    raise RuntimeError('CUDA is required on the GPU worker')
+ print('device', DEV, flush=True)
+ 
+ def detect_and_segment(img, labels):
+diff --git a/ai/run.py b/ai/run.py
+index 3703df0..5a49a90 100644
+--- a/ai/run.py
++++ b/ai/run.py
+@@ -157,7 +157,8 @@ def main():
+         print(json.dumps(people(R, c, photo), ensure_ascii=False))
+         return 0
+ 
+-    pid = "app_" + hashlib.sha1(photo.read_bytes()).hexdigest()[:10]
++    namespace = os.environ.get("MICUT_CACHE_NAMESPACE", "")
++    pid = "app_" + hashlib.sha1(photo.read_bytes() + namespace.encode()).hexdigest()[:16]
+     run_dir = HERE / "runs" / pid
+     if a.candidate:
+         return retry_candidate(R, c, out, pid, a.candidate)

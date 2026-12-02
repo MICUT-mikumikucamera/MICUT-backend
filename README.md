@@ -2,6 +2,8 @@
 
 미컷 앱 연결 백엔드 (FastAPI). 사진 접수, 상태 조회, 재시도, discard API를 제공해요.
 
+- **AI v1 GPU 배포**: [GPU 서버 설치·백엔드 연결](docs/GPU_DEPLOYMENT.md). Render는 `AI_EXECUTION_MODE=worker`, GPU 서버는 `python worker.py`로 실행해요. 기존 Supabase DB가 작업 대기열을 겸해요.
+
 - API 명세: [docs/API.md](docs/API.md)
 - 데이터 계약: [contracts/](contracts/) (작업 상태, 응답 예시, 에러 코드)
 
@@ -98,4 +100,6 @@ python test_flow.py
 | `store.py` | 작업 기록 저장 (Supabase PostgreSQL, 없으면 SQLite) |
 | `files.py` | 사진 저장 (Supabase Storage, 없으면 `uploads/`·`results/` 폴더) |
 | `errors.py` | 모든 실패 응답을 `contracts/error_codes.json` 모양으로 통일 |
-| `fake_ai.py` | **AI 연결 전 시연용 가짜 처리.** 실제 AI는 여기와 `routers/jobs.py`의 `TODO(박유진)` 자리에 붙어요 |
+| `fake_ai.py` | AI v1 사람 인식·합성·다시 뽑기 실행 및 결과 저장 |
+| `worker.py` | 공유 DB 대기열에서 AI 작업을 가져오는 GPU 작업자 |
+| `ai_dispatch.py` | 로컬 실행과 별도 GPU 작업자 실행 전환 |
