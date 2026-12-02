@@ -3,6 +3,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.gpu
+      target: runtime
     image: micut-ai-v1:local
     env_file: .gpu.env
     gpus: all

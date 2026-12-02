@@ -8,7 +8,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Form, UploadFile
 from PIL import Image
 from pydantic import ValidationError
 
-from ai_dispatch import dispatch
+from ai_dispatch import dispatch, require_demo
 import files
 import store
 from errors import AppError
@@ -59,6 +59,7 @@ def create_job(
     crop: str = Form(),  # JSON 텍스트. Json[Crop]으로 받으면 FastAPI가 폼 필드 x, y, ...로 착각한다.
     owner_id: Annotated[str | None, Depends(owner)] = None,
 ):
+    require_demo()
     try:
         crop = Crop.model_validate_json(crop)
     except ValidationError:
@@ -110,6 +111,7 @@ def read_job(job_id: str):
 
 @router.post("/{job_id}/retry", response_model=Job, response_model_exclude=HIDDEN)
 def retry_job(job_id: str, background_tasks: BackgroundTasks):
+    require_demo()
     job = load_job(job_id)
     expected = job.model_copy(deep=True)
     candidate = None
@@ -132,6 +134,7 @@ def retry_job(job_id: str, background_tasks: BackgroundTasks):
 
 @router.post("/{job_id}/person", response_model=Job, response_model_exclude=HIDDEN)
 def select_person(job_id: str, person: Person, background_tasks: BackgroundTasks):
+    require_demo()
     job = load_job(job_id)
     expected = job.model_copy(deep=True)
     if job.status != "awaiting_person":

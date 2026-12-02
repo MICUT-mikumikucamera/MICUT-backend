@@ -9,6 +9,13 @@
     }
   },
   "codes": {
+    "DEMO_CLOSED": {
+      "stage": "app",
+      "retryable": false,
+      "message": "지금은 데모 운영 시간이 아니에요. 데모 시작 후 다시 이용해 주세요.",
+      "fe_action": "retake",
+      "http": 503
+    },
     "UPLOAD_INVALID_FORMAT": {
       "stage": "upload",
       "retryable": false,

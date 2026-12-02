@@ -24,6 +24,7 @@ CREATE_SESSIONS = """CREATE TABLE IF NOT EXISTS sessions (
 TABLES = [CREATE_TABLE, CREATE_ACQUISITIONS, CREATE_USERS, CREATE_SESSIONS]
 
 CREATE_TASKS = "CREATE TABLE IF NOT EXISTS ai_tasks (job_id TEXT PRIMARY KEY, attempt INTEGER NOT NULL, kind TEXT NOT NULL, candidate TEXT, token TEXT, started_at TEXT)"
+CREATE_DELIVERIES = "CREATE TABLE IF NOT EXISTS ai_deliveries (job_id TEXT PRIMARY KEY, attempt INTEGER NOT NULL, kind TEXT NOT NULL, request_id TEXT NOT NULL)"
 
 if DATABASE_URL:
     from psycopg_pool import ConnectionPool
@@ -60,12 +61,13 @@ else:
     PARAM = "?"
 
 with connection() as db:
-    for sql in [*TABLES, CREATE_TASKS]:
+    for sql in [*TABLES, CREATE_TASKS, CREATE_DELIVERIES]:
         db.execute(sql)
     if DATABASE_URL:
         # Supabase exposes public tables through its data API. Only the server's
         # table owner / BYPASSRLS role should be able to access queue tokens.
         db.execute("ALTER TABLE ai_tasks ENABLE ROW LEVEL SECURITY")
+        db.execute("ALTER TABLE ai_deliveries ENABLE ROW LEVEL SECURITY")
     db.execute("CREATE INDEX IF NOT EXISTS ai_tasks_ready_idx ON ai_tasks (token, job_id)")
 
 
@@ -147,19 +149,25 @@ def save_with_task(job, kind, candidate=None, expected=None):
             "ON CONFLICT (job_id) DO UPDATE SET attempt=EXCLUDED.attempt, kind=EXCLUDED.kind, "
             "candidate=EXCLUDED.candidate, token=NULL, started_at=NULL",
             (job.job_id, job.attempt, kind, candidate))
+        run("DELETE FROM ai_deliveries WHERE job_id = ?", (job.job_id,))
     return True
 
 
-def claim_task(job_id=None):
+def claim_task(job_id=None, attempt=None, kind=None):
     with atomic():
         sql = "SELECT job_id, attempt, kind, candidate FROM ai_tasks WHERE token IS NULL"
         params = ()
         if job_id is not None:
             sql += " AND job_id = ?"
             params = (job_id,)
+        if attempt is not None:
+            sql += " AND attempt = ? AND kind = ?"
+            params += (attempt, kind)
         sql += " ORDER BY job_id LIMIT 1"
         if DATABASE_URL:
-            sql += " FOR UPDATE SKIP LOCKED"
+            # A named Serverless request must wait for the dispatch transaction
+            # to commit. Skipping that lock would lose a fast warm delivery.
+            sql += " FOR UPDATE" if job_id is not None else " FOR UPDATE SKIP LOCKED"
         rows = run(sql, params)
         if not rows:
             return None
@@ -180,6 +188,25 @@ def owns_task(job_id, token):
 
 def complete_task(task):
     run("DELETE FROM ai_tasks WHERE job_id = ? AND token = ?", (task["job_id"], task["token"]))
+
+
+def fail_task(job_id, attempt, kind, code="AI_TIMEOUT", unclaimed_only=False):
+    """Fence a rejected/expired provider request, preserving an earlier reroll result."""
+    with atomic():
+        suffix = " FOR UPDATE" if DATABASE_URL else ""
+        rows = run("SELECT attempt, kind, token FROM ai_tasks WHERE job_id = ?" + suffix, (job_id,))
+        if not rows or rows[0][:2] != (attempt, kind) or (unclaimed_only and rows[0][2]):
+            return False
+        job = get_job(job_id)
+        if job and job.attempt == attempt and job.status in ("pending", "processing"):
+            job.status = "done" if job.result else "failed"
+            job.error = JobError(code=code, message="데모가 종료되었어요." if code == "DEMO_CLOSED"
+                                 else "GPU 작업을 완료하지 못했어요. 다시 시도해 주세요.",
+                                 retryable=code != "DEMO_CLOSED" and attempt < MAX_ATTEMPTS)
+            job.updated_at = datetime.now(KST)
+            save_job(job)
+        run("DELETE FROM ai_tasks WHERE job_id = ?", (job_id,))
+        return True
 
 
 def recover_expired(timeout_seconds):
