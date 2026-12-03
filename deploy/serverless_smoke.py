@@ -17,7 +17,7 @@ if any(os.environ.get(name) for name in ("DATABASE_URL", "SUPABASE_URL", "SUPABA
     raise RuntimeError("Never run the harness against production services")
 
 ROOT = Path(__file__).resolve().parent.parent
-WORK = Path("/runpod-volume/micut/serverless-check-v2-3987ea4")
+WORK = Path("/runpod-volume/micut/serverless-check-v2-2bd6c27")
 WORK.mkdir(exist_ok=True)
 shutil.copytree(ROOT / "contracts", WORK / "contracts", dirs_exist_ok=True)
 os.chdir(WORK)
@@ -29,7 +29,7 @@ from schemas import Capture, Job, Person
 from serverless_handler import handler
 from worker import preflight
 
-JOB_ID = "serverless-smoke-v2-3987ea4"
+JOB_ID = "serverless-smoke-v2-2bd6c27"
 
 # Preserve the real pipeline's metadata/log before the backend removes its temp
 # directory. This only records evidence; inference and its return value are intact.
