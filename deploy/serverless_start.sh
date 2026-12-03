@@ -23,7 +23,7 @@ if [[ ! -x "$runtime/worker/bin/python" || "$(cat "$runtime/ai-v2-ready" 2>/dev/
 fi
 export PATH="$runtime/node-v22.16.0-linux-x64/bin:$runtime/tools/bin:$PATH"
 export PLAYWRIGHT_BROWSERS_PATH="$runtime/chromium"
-export MICUT_RUN_SCRIPT=/workspace/micut/pipeline/ai/run.py
+export MICUT_RUN_SCRIPT=/workspace/micut/pipeline-2bd6c27/ai/run.py
 export MICUT_PYTHON="$runtime/geo/bin/python"
 export MICUT_GEO_PYTHON="$MICUT_PYTHON"
 export MICUT_ENGINE_PYTHON="$MICUT_PYTHON"

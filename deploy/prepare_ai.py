@@ -7,7 +7,7 @@ import subprocess
 import urllib.request
 import zipfile
 
-REVISION = "3987ea4d2ea96673eb18006aa3ba78782e1138a6"
+REVISION = "2bd6c2779579000fc7438fa79b05b8a42b4508f3"
 MODELS = {
     "pose_landmarker_heavy.task": "pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task",
     "gesture_recognizer.task": "gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",
@@ -23,12 +23,8 @@ def prepare(destination):
     actual = subprocess.check_output(["git", "-C", str(destination), "rev-parse", "HEAD"], text=True).strip()
     if actual != REVISION:
         raise RuntimeError("Unexpected AI revision; choose a new install directory")
-    patch = Path(__file__).parent / "ai-v1.patch"
-    command = ["git", "-C", str(destination), "apply"]
-    if subprocess.run([*command, "--check", str(patch)], capture_output=True).returncode == 0:
-        subprocess.run([*command, str(patch)], check=True)
-    else:
-        subprocess.run([*command, "--reverse", "--check", str(patch)], check=True)
+    # This revision already includes cache namespaces and the CUDA guard.
+    # Applying the legacy ai-v1.patch again would reject the upstream source.
     ai = destination / "ai"
     model = ai / "model/miku.vrm"
     if hashlib.sha256(model.read_bytes()).hexdigest() != "d82699d2a913397d9761614c917a6305a6121f8654623c1197dcf3a13381a789":

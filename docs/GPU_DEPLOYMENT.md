@@ -4,17 +4,17 @@
 
 앱 → Render FastAPI → PostgreSQL 작업 대기열 → Runpod Serverless → Supabase Storage.
 
-- 브랜치: `gpu-worker`. AI 소스는 `micut` 저장소 `main`의 `3987ea4d2ea96673eb18006aa3ba78782e1138a6`이다.
+- 브랜치: `gpu-worker`. AI 소스는 `micut` 저장소 `main`의 `2bd6c2779579000fc7438fa79b05b8a42b4508f3`이다.
 - Endpoint: `micut-demo-ai` / `i2ao99il0bhi7w`, Queue 방식.
 - Template: `micut-ai-serverless-v1` / `ta7s8wapbo`.
-- GPU: RTX 5090 32GB (`ADA_32_PRO`), 1개/worker, EUR-NO-1, CUDA 13.0 이상. 2026-12-04에 같은 endpoint ID의 version 10으로 전환했다.
+- GPU: RTX 5090 32GB (`ADA_32_PRO`), 1개/worker, EUR-NO-1, CUDA 13.0 이상. 2026-12-04에 같은 endpoint ID의 version 11로 AI 소스를 갱신했다.
 - 기본 설정: active/min 0, max 1, idle timeout 120초, 초기화 제한 900초, 요청 실행 제한 930초, FlashBoot ON.
 - 운영 연결 전에는 max 0으로 잠근다. 데모 때 max 1로 바꿔도 min은 0으로 유지한다.
 - 저장 공간: `micut-ai-5090` / `7tlxpe60hq`, 20GB, EUR-NO-1. 모델과 다시 뽑기 캐시는 worker가 교체되어도 유지한다.
 - 기존 `micut-ai-workspace` / `loq6cfb3un`, 50GB, EU-RO-1은 복구용으로 유지한다.
 - 기존 Pod `c0gphknmrb4tjv`는 정지 상태를 유지한다. Serverless와 동시에 시작하지 않는다.
 
-운영 Render·Supabase는 팀원 소유다. 2026-12-04 GPU 이전에서는 endpoint ID와 운영 DB/Storage 환경 변수를 그대로 유지했으므로 이 이전만을 위한 Render 재배포나 변수 변경은 필요 없다. 아래 설정은 신규 설치·복구 시 참고한다. 실제 앱 전체 흐름은 별도로 확인한다.
+운영 Render·Supabase는 팀원 소유다. 2026-12-04 GPU 이전과 AI 업데이트에서는 endpoint ID와 운영 DB/Storage 환경 변수를 그대로 유지했으므로 이 변경만을 위한 Render 재배포나 변수 변경은 필요 없다. 아래 설정은 신규 설치·복구 시 참고한다. 실제 앱 전체 흐름은 별도로 확인한다.
 
 ## 팀원이 한 번 적용할 설정
 
@@ -57,8 +57,9 @@ Runpod Workers 목록의 `Idle`은 이미 중지된 비과금 준비 상태다. 
 
 실제 배포는 공식 `runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404` 이미지와 기존 볼륨에 저장한 실행 환경을 사용한다. Docker 이미지 빌드/레지스트리 업로드는 이번 배포 경로에 포함되지 않는다.
 
-- 시작 명령: `/bin/bash /runpod-volume/MICUT-serverless-speed-20261204/deploy/serverless_start.sh`
-- 소스: `/runpod-volume/MICUT-serverless-speed-20261204`. 시작 스크립트는 자신의 상위 디렉터리를 기준으로 handler를 찾는다.
+- 시작 명령: `/bin/bash /runpod-volume/MICUT-serverless-ai-2bd6c27/deploy/serverless_start.sh`
+- handler 소스: `/runpod-volume/MICUT-serverless-ai-2bd6c27`. 시작 스크립트는 자신의 상위 디렉터리를 기준으로 handler를 찾는다.
+- AI 소스: `/runpod-volume/micut/pipeline-2bd6c27` (`MICUT_RUN_SCRIPT=/workspace/micut/pipeline-2bd6c27/ai/run.py`). 모델·v2 데이터·node_modules·`ai/runs`는 기존 `pipeline`의 파일을 공유한다. 기존 폴더를 삭제하지 않는다. 원본 main에 작업별 캐시 namespace와 CUDA 검사가 포함되어 `ai-v1.patch`를 다시 적용하지 않는다.
 - 5090 런타임: `/runpod-volume/micut/runtime-serverless-v2-blackwell-offline.tar.zst`를 worker 로컬 `/opt/micut-runtime`으로 복원. PyTorch/torchvision 버전은 유지하고 CUDA 13 빌드를 사용한다. 실제 GPU의 `sm_120` 지원이 필요하다.
 - 4090 복구용 런타임: 기존 볼륨의 `micut/runtime-serverless-v2-cuda12.tar.zst`. 기존 CUDA 12 환경을 그대로 재압축했으며 라이브러리 버전은 바뀌지 않는다.
 - Chromium/EGL 시스템 패키지는 `micut/serverless-os-packages/`에 미리 내려받고 시작 시 로컬 설치한다. 요청 중 `apt-get update`나 외부 패키지 다운로드를 수행하지 않는다.
@@ -70,6 +71,8 @@ Runpod Workers 목록의 `Idle`은 이미 중지된 비과금 준비 상태다. 
 - 별도 SSH/Jupyter·공개 포트·상주 GPU DB 폴링 프로세스를 실행하지 않는다.
 
 새 볼륨에서 재현할 때는 기존 `bootstrap_runpod.py`와 `prepare_serverless_runtime.sh`로 CUDA 12 기준 환경을 준비한다. 같은 공식 이미지의 새 임시 build Pod에 볼륨을 `/runpod-volume`으로 마운트하고 `python deploy/prepare_serverless_blackwell.py`를 실행해 Zstandard archive, 오프라인 시스템 패키지, CUDA 13 변형을 준비한다. 이미 존재하는 5090 archive는 덮어쓰지 않는다. 새 build는 별도 테스트 endpoint에서 검증한 뒤 적용한다.
+
+새 볼륨에서 위 설치기가 생성하는 `micut/pipeline`의 Git HEAD가 `2bd6c2779579000fc7438fa79b05b8a42b4508f3`인지 확인한 후, 같은 디렉터리에 `pipeline-2bd6c27 -> pipeline` 링크를 만들어 현재 시작 경로와 맞춘다. 현재 운영 볼륨의 별도 `pipeline-2bd6c27` 폴더에는 이 링크를 덮어쓰지 않는다. 런타임 archive의 `3987ea4-ort126` 계열 준비 표시는 Python/CUDA 의존성 버전 식별자이며 AI 소스 버전이 아니다. 이번 소스 업데이트에는 패키지·모델 재설치가 필요 없었다.
 
 endpoint의 지역과 연결된 네트워크 볼륨의 지역은 일치해야 한다. 그 지역에 GPU 재고가 없으면 요청이 대기할 수 있다. FlashBoot는 초기화를 줄이는 최적화이며 GPU 확보나 즉시 응답을 보장하지 않는다. 서로 다른 지역의 볼륨은 자동 동기화되지 않으므로 기존 캐시를 옮기지 않은 채 지역만 바꾸지 않는다.
 
@@ -99,6 +102,27 @@ python test_serverless.py
 테스트는 임시 DB/파일 저장소를 사용한다. `MICUT_TEST_DATABASE_URL`을 별도의 로컬 PostgreSQL `micut_test_*` DB로 설정하면 동일한 대기열 검사를 PostgreSQL에서도 실행한다. 테스트는 그 DB의 테스트 테이블을 비우므로 운영 DB에 연결하지 않는다.
 
 `deploy/serverless_smoke.py`는 명시적으로 켠 배포 시험에서만 실행하며, 운영 DB/Storage 변수가 있으면 실행을 거부한다. 실제 AI와 동일한 handler를 사용하지만 독립 SQLite와 볼륨의 시험 이미지 저장소를 사용하므로 운영 Supabase 검증을 대신하지 않는다.
+
+### 2026-12-04 KST AI main `2bd6c27` 업데이트 검증
+
+`micut/main`의 `2bd6c2779579000fc7438fa79b05b8a42b4508f3`를 운영 endpoint version 11에 반영했다. 변경된 AI 파일 9개를 그대로 적용했으며, 상반신 가림 처리와 하프하트·팔 자세·손동작 개선이 포함된다. 백엔드 API, DB/Storage 연결, 환경 변수명/값, GPU 종류, min 0/max 1/idle 120초는 변경하지 않았다. Render 재배포는 필요 없다.
+
+기존 소스를 별도 버전 경로로 복사하고 모델·데이터·렌더러 의존성과 `ai/runs` 캐시를 공유했다. AI 9개 + 배포 파일 3개의 SHA-256을 확인했고, 새 릴리스의 백엔드 Python 모듈은 이전 릴리스와 바이트 단위로 동일하다. 배포 묶음은 106,887바이트이며 SHA-256은 `4580d791a2065f170eb57c05461991188ed78c3331dd6ffc4f3817557d2aaffe`다. 릴리스의 `.ai-source-revision`, `.ai-source-manifest.json`에 버전과 파일 해시를 보관한다.
+
+별도 시험 endpoint에서 `run_v2.py --check`가 종료 코드 0으로 완료됐다. 모델 준비, RTX 5090 CUDA 사용, geo/fusion/MediaPipe import, 렌더러 의존성을 확인했다. 기존 CUDA 13 런타임으로 충족되어 새 패키지·모델 다운로드는 수행하지 않았다. 새 소스에 포함된 캐시 namespace/CUDA 검사를 사용하므로 기존 별도 패치를 중복 적용하지 않는다.
+
+| 작업 | Runpod request ID | 대기/준비 | 실행 | 결과 |
+| --- | --- | --- | --- | --- |
+| 인물 인식 | `fb247eea-88c3-45a2-a6ea-d77877bd9cb8-u1` | 156.654초 | 12.393초 | p0 감지, `awaiting_person` |
+| 합성 | `db4cfe7a-fedd-4cc8-ae12-ec78a919a831-u2` | 0.130초 | 77.728초 | AI v2, `v2-cand_02`, PNG 485,792바이트 |
+| 다시 뽑기 | `f6555935-fadc-42fd-b387-87f7abab1166-u1` | 0.127초 | 0.753초 | AI v2, `v2-cand_00`, PNG 488,903바이트 |
+| 전환 후 운영 DB 확인 | `45fee6b4-b8ea-4c5f-acb8-02381793668a-u2` | 110.507초 | 1.412초 | 무작위 미등록 작업 조회, `already_handled` |
+
+인물 인식·합성·다시 뽑기는 고정 사진과 독립 SQLite/파일 저장소로 실행했다. `compose-v2.log`에서 새 버전 경로와 추가된 `lift2.py snap` 실행을 확인했다(이 사진에서 보정 대상은 0개). 합성 SHA-256은 `ccaca4fca9cf6ab1f6aa51e12b02343f32721217518065d41155e1ae5b56216e`, 다시 뽑기는 `858c2aa09df2c95dce8f68343b18db8db85327d19a6cd61892dea016b68188e0`다. 해당 사진의 결과는 이전 버전과 동일했다. 모든 손동작/셀카 유형의 시각적 품질이나 앱 로그인·UI 전체 흐름을 이번 검사로 검증했다고 보지는 않는다. 최초 시험 대기에는 소스 업로드/배치 시간도 포함되므로 일반 콜드 스타트 성능 수치로 사용하지 않는다.
+
+증빙 JSON·PNG·로그는 `micut/serverless-check-v2-2bd6c27/`에 보존했다. 전환 직전 운영 대기/실행 작업 0을 확인했고, 전환 후 운영 DB 조회와 GPU 사전 검사가 통과했다. 시험 endpoint `ha8s2mjz3hpdkf`는 삭제하고 404를 확인했다. 추가 볼륨이나 상시 GPU는 생성하지 않았다.
+
+AI만 복구하려면 운영 대기/실행 작업이 없는 시점에 시작 경로를 `/runpod-volume/MICUT-serverless-speed-20261204/deploy/serverless_start.sh`로 되돌린다. 기존 RTX 5090·EUR-NO-1·볼륨·환경 변수는 유지한다. 두 소스가 모델과 캐시를 공유하므로 기존 `micut/pipeline`은 삭제하지 않는다.
 
 ### 2026-12-04 KST RTX 5090 이전 검증
 
