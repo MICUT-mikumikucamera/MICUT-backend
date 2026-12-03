@@ -7,13 +7,14 @@
 - 브랜치: `gpu-worker`. AI 소스는 `micut` 저장소 `main`의 `3987ea4d2ea96673eb18006aa3ba78782e1138a6`이다.
 - Endpoint: `micut-demo-ai` / `i2ao99il0bhi7w`, Queue 방식.
 - Template: `micut-ai-serverless-v1` / `ta7s8wapbo`.
-- GPU: RTX 4090 24GB (`ADA_24`), 1개/worker, EU-RO-1, CUDA 12.8 이상.
-- 기본 설정: active/min 0, max 1, idle timeout 30초, 초기화 제한 900초, 요청 실행 제한 930초, FlashBoot ON.
+- GPU: RTX 5090 32GB (`ADA_32_PRO`), 1개/worker, EUR-NO-1, CUDA 13.0 이상. 2026-12-04에 같은 endpoint ID의 version 10으로 전환했다.
+- 기본 설정: active/min 0, max 1, idle timeout 120초, 초기화 제한 900초, 요청 실행 제한 930초, FlashBoot ON.
 - 운영 연결 전에는 max 0으로 잠근다. 데모 때 max 1로 바꿔도 min은 0으로 유지한다.
-- 지속 저장 공간: `micut-ai-workspace` / `loq6cfb3un`, 50GB. 모델과 다시 뽑기 캐시는 worker가 교체되어도 유지한다.
+- 저장 공간: `micut-ai-5090` / `7tlxpe60hq`, 20GB, EUR-NO-1. 모델과 다시 뽑기 캐시는 worker가 교체되어도 유지한다.
+- 기존 `micut-ai-workspace` / `loq6cfb3un`, 50GB, EU-RO-1은 복구용으로 유지한다.
 - 기존 Pod `c0gphknmrb4tjv`는 정지 상태를 유지한다. Serverless와 동시에 시작하지 않는다.
 
-운영 Render·Supabase는 팀원 소유다. 아래 환경 변수 적용과 실제 앱 검증 전까지 운영 연결 완료로 간주하지 않는다.
+운영 Render·Supabase는 팀원 소유다. 2026-12-04 GPU 이전에서는 endpoint ID와 운영 DB/Storage 환경 변수를 그대로 유지했으므로 이 이전만을 위한 Render 재배포나 변수 변경은 필요 없다. 아래 설정은 신규 설치·복구 시 참고한다. 실제 앱 전체 흐름은 별도로 확인한다.
 
 ## 팀원이 한 번 적용할 설정
 
@@ -46,28 +47,31 @@ Runpod MCP 로그인은 관리 도구 인증이며 Render에서 사용할 API ke
 
 ## 비용
 
-2026-12-03 카탈로그 기준 RTX 4090 Serverless는 **$1.34/시간**을 실행 시간에 따라 과금한다. 초기화·작업·유휴 종료 대기 시간도 포함한다. active/min 0이고 worker가 없으면 GPU 실행 요금이 발생하지 않는다.
+2026-12-04 카탈로그 기준 RTX 5090 Serverless는 **$1.89/시간**, 기존 RTX 4090은 **$1.34/시간**이다. 실행 시간에 따라 과금하며 초기화·작업·유휴 종료 대기 시간도 포함한다. active/min 0이고 worker가 없으면 GPU 실행 요금이 발생하지 않는다. 5090의 마지막 요청 뒤 120초 대기는 최대 약 $0.063이다.
 
-50GB 네트워크 볼륨은 **약 $3.50/월**이 계속 발생한다. worker 실행 중 컨테이너 디스크 비용은 별도다. 모델·캐시를 지우지 않고 데모를 반복하는 구성으로, 완전한 월 $0 구성은 아니다. max 1은 동시 실행 수 제한이며 총 지출 한도는 아니다.
+새 20GB 네트워크 볼륨은 **약 $1.40/월**, 복구용 기존 50GB는 **약 $3.50/월**로 두 볼륨을 유지하는 동안 합계 약 **$4.90/월**이다. worker 실행 중 컨테이너 디스크 비용은 별도다. 모델·캐시를 지우지 않고 데모를 반복하는 구성으로, 완전한 월 $0 구성은 아니다. max 1은 동시 실행 수 제한이며 총 지출 한도는 아니다.
 
-Runpod Workers 목록의 `Idle`은 이미 중지된 비과금 준비 상태다. 목록 항목 수 자체가 GPU 실행 수는 아니다. `Running`이 0인지 확인한다. 30초 idle timeout 동안에는 아직 `Running`으로 표시되고 과금된다. [Worker 상태 정의](https://docs.runpod.io/serverless/workers/overview)
+Runpod Workers 목록의 `Idle`은 이미 중지된 비과금 준비 상태다. 목록 항목 수 자체가 GPU 실행 수는 아니다. `Running`이 0인지 확인한다. 120초 idle timeout 동안에는 아직 `Running`으로 표시되고 과금된다. [Worker 상태 정의](https://docs.runpod.io/serverless/workers/overview)
 
 ## 실행 환경과 복원
 
 실제 배포는 공식 `runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404` 이미지와 기존 볼륨에 저장한 실행 환경을 사용한다. Docker 이미지 빌드/레지스트리 업로드는 이번 배포 경로에 포함되지 않는다.
 
-- 시작 명령: `/bin/bash /runpod-volume/MICUT-serverless/deploy/serverless_start.sh`
-- 소스: `/runpod-volume/MICUT-serverless`
-- 런타임: `/runpod-volume/micut/runtime-serverless-v2-cuda12.tar.gz`를 worker 로컬 `/opt/micut-runtime`으로 복원.
+- 시작 명령: `/bin/bash /runpod-volume/MICUT-serverless-speed-20261204/deploy/serverless_start.sh`
+- 소스: `/runpod-volume/MICUT-serverless-speed-20261204`. 시작 스크립트는 자신의 상위 디렉터리를 기준으로 handler를 찾는다.
+- 5090 런타임: `/runpod-volume/micut/runtime-serverless-v2-blackwell-offline.tar.zst`를 worker 로컬 `/opt/micut-runtime`으로 복원. PyTorch/torchvision 버전은 유지하고 CUDA 13 빌드를 사용한다. 실제 GPU의 `sm_120` 지원이 필요하다.
+- 4090 복구용 런타임: 기존 볼륨의 `micut/runtime-serverless-v2-cuda12.tar.zst`. 기존 CUDA 12 환경을 그대로 재압축했으며 라이브러리 버전은 바뀌지 않는다.
+- Chromium/EGL 시스템 패키지는 `micut/serverless-os-packages/`에 미리 내려받고 시작 시 로컬 설치한다. 요청 중 `apt-get update`나 외부 패키지 다운로드를 수행하지 않는다.
+- CUDA JIT 캐시는 `micut/cuda-cache/`에 보존한다. GPU/드라이버가 달라지면 새 캐시 생성이 필요할 수 있다. `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`는 시작 스크립트에서 4로 제한한다. 큰 호스트에서 CLIP/ONNX CPU 연산이 너무 많은 스레드를 만드는 것을 줄이며, 모델·해상도·합성 옵션은 바꾸지 않는다. 팀원이 관리하는 환경 변수명/값은 그대로다.
 - SDK: `runpod==2.4.1`.
-- 런타임 archive SHA-256: `f989c35cf7b3fb078c0d6b4771980ae475e25f2bedaea981bfc9304e2bca9c2e`. 볼륨의 `micut/runtime-serverless-v2-cuda12.sha256`에도 기록했다. 이전 archive는 롤백용으로 보존한다.
+- 5090 archive SHA-256: `34c90e0e6b1ad6099005e32a0829a6652b991feeaecd54cc17eb7e6f2696c276`. 4090 Zstandard archive SHA-256: `edc8998e39110bcc103f531ec8bdc1178b42973c3705f65839554cb4bce3021b`. 기존 gzip archive도 복구용으로 보존한다.
 - AI·모델·캐시: `/runpod-volume/micut`; 기존 절대 경로 호환을 위해 `/workspace/micut`으로 연결.
 - 임시 파일: `/tmp/micut-jobs`, 각 작업 뒤 정리.
 - 별도 SSH/Jupyter·공개 포트·상주 GPU DB 폴링 프로세스를 실행하지 않는다.
 
-새 볼륨에서 재현할 때는 기존 `bootstrap_runpod.py`로 AI 환경을 준비한 뒤 소스를 `MICUT-serverless`에 배치하고 `bash deploy/prepare_serverless_runtime.sh /workspace /workspace/MICUT-serverless`를 실행한다. 이미 존재하는 버전의 archive는 덮어쓰지 않는다.
+새 볼륨에서 재현할 때는 기존 `bootstrap_runpod.py`와 `prepare_serverless_runtime.sh`로 CUDA 12 기준 환경을 준비한다. 같은 공식 이미지의 새 임시 build Pod에 볼륨을 `/runpod-volume`으로 마운트하고 `python deploy/prepare_serverless_blackwell.py`를 실행해 Zstandard archive, 오프라인 시스템 패키지, CUDA 13 변형을 준비한다. 이미 존재하는 5090 archive는 덮어쓰지 않는다. 새 build는 별도 테스트 endpoint에서 검증한 뒤 적용한다.
 
-네트워크 볼륨은 EU-RO-1에 있으므로 endpoint도 해당 리전을 사용한다. 그 리전에 GPU 재고가 없으면 요청이 대기할 수 있다. FlashBoot는 초기화를 줄이는 최적화이며 GPU 확보나 즉시 응답을 보장하지 않는다.
+endpoint의 지역과 연결된 네트워크 볼륨의 지역은 일치해야 한다. 그 지역에 GPU 재고가 없으면 요청이 대기할 수 있다. FlashBoot는 초기화를 줄이는 최적화이며 GPU 확보나 즉시 응답을 보장하지 않는다. 서로 다른 지역의 볼륨은 자동 동기화되지 않으므로 기존 캐시를 옮기지 않은 채 지역만 바꾸지 않는다.
 
 재빌드 대안은 `deploy/Dockerfile.gpu`의 `serverless` target이다. private AI bundle을 `deploy/micut-ai.bundle`에 준비한 후 Linux amd64로 빌드하여 사용 권한이 있는 레지스트리에 올린다. 이 Docker 경로는 아직 이미지 빌드/실행 미검증이다. 기존 Pod/Compose가 필요할 때는 `runtime` target과 `worker.py`를 사용한다.
 
@@ -95,6 +99,29 @@ python test_serverless.py
 테스트는 임시 DB/파일 저장소를 사용한다. `MICUT_TEST_DATABASE_URL`을 별도의 로컬 PostgreSQL `micut_test_*` DB로 설정하면 동일한 대기열 검사를 PostgreSQL에서도 실행한다. 테스트는 그 DB의 테스트 테이블을 비우므로 운영 DB에 연결하지 않는다.
 
 `deploy/serverless_smoke.py`는 명시적으로 켠 배포 시험에서만 실행하며, 운영 DB/Storage 변수가 있으면 실행을 거부한다. 실제 AI와 동일한 handler를 사용하지만 독립 SQLite와 볼륨의 시험 이미지 저장소를 사용하므로 운영 Supabase 검증을 대신하지 않는다.
+
+### 2026-12-04 KST RTX 5090 이전 검증
+
+운영 endpoint `i2ao99il0bhi7w` version 10의 GPU/지역/볼륨/시작 경로를 read-back으로 확인했다. DB/Storage 환경 변수, 이미지, 실행 제한, autoscaler 설정은 이전 값과 동일하다. 이전 시작 이후 운영 요청 증가나 미완료 작업이 없음을 확인하고 기존 모델·캐시를 복사했다. 전송한 10,374,225,920바이트 묶음의 SHA-256은 `bcfb74be4eb24821cde077d2b3abcf1fc6b90e23045fbd0ee21183368a5f7150`이다.
+
+실제 AI 시험은 고정 사진과 독립 SQLite/파일 저장소를 사용했다. 운영 앱의 로그인·UI 전체 시험을 대신하지 않는다.
+
+| 작업 | Runpod request ID | 대기/준비 | 실행 | 결과 |
+| --- | --- | --- | --- | --- |
+| 인물 인식 | `32ae8218-58b4-4c81-b643-90ebc65100e1-u1` | 103.834초 | 10.499초 | p0 감지, `awaiting_person` |
+| 합성 | `96989cec-6e41-4b8b-9a85-3e9746dd30ac-u2` | 0.137초 | 121.959초 | AI v2, `v2-cand_02`, PNG 485,792바이트 |
+| 다시 뽑기 | `b7e26ebd-9768-49e2-aabd-4f9c8ffa6240-u2` | 0.131초 | 0.980초 | `v2-cand_00`, PNG 488,903바이트 |
+| 새 작업자 CUDA 배경 분리 | `8d43c675-ef3e-4033-a499-2c10b32303c6-u1` | 74.458초 | 57.404초 | CUDA provider, 정상 PNG |
+| 운영 DB 연결 확인 | `ee3bea77-69e9-4813-b626-c24efcca5b06-u1` | 173.431초 | 1.975초 | 무작위 미등록 작업 ID 조회, `already_handled` |
+
+- 합성 PNG SHA-256: `ccaca4fca9cf6ab1f6aa51e12b02343f32721217518065d41155e1ae5b56216e`. 스레드 제한 전후 결과가 동일했다. 다시 뽑기 SHA-256: `858c2aa09df2c95dce8f68343b18db8db85327d19a6cd61892dea016b68188e0`.
+- 운영 5090 작업자에서 기존 `files.py`로 `uploads/`, `results/` 각각 임시 1픽셀 PNG 쓰기→읽기→내용 비교→삭제를 통과했다. 실제 사용자 작업/사진은 수정하지 않았다.
+- 5090 스레드 제한 전 합성은 214.639~217.968초였다. 제한 후 121.959초였지만, 기존 4090의 이번 비교 시험도 65.387~160.041초로 편차가 컸다. **GPU 교체만으로 전체 흐름이 항상 빨라졌다고 단정하지 않는다.** 새 작업자 준비는 74~173초였고, 첫 GPU 배경 분리에도 추가 초기화 시간이 있었다.
+- `HEURISTIC` ONNX 옵션도 시험했지만 새 작업자의 초기 지연이 해소되지 않아 운영 AI 소스에는 적용하지 않았다. AI 모델·해상도·합성 설정은 유지했다.
+- 일부 호스트의 기존 ALSA 패키지와 오프라인 묶음 사이 버전 충돌은 `dpkg --auto-deconfigure --install`로 함께 갱신하도록 해결했다. 수정 후 새 작업자와 운영 작업자가 모두 시작했다.
+- 이전/검증 전용 endpoint 세 개와 임시 CPU build Pod는 삭제했다. 기존 50GB 볼륨과 정지 GPU Pod는 복구용으로 보존한다.
+
+복구가 필요하면 먼저 실행/대기 작업이 0인지 확인한 후, 같은 endpoint를 `ADA_24`/CUDA 12.8/EU-RO-1/`loq6cfb3un`과 기존 시작 경로 `/runpod-volume/MICUT-serverless/deploy/serverless_start.sh`로 되돌린다. GPU pools와 excludedTypes를 함께 설정하고 운영 환경 변수는 유지한다. 이전 이후 새 지역에 쌓인 다시 뽑기 캐시는 자동으로 역동기화되지 않는다.
 
 ### 2026-12-03 KST 검증 결과
 

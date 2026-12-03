@@ -4,15 +4,22 @@
 set -euo pipefail
 volume=/runpod-volume
 runtime=/opt/micut-runtime
-release="$volume/MICUT-serverless"
+release="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 [[ -d "$volume/micut" && -f "$release/serverless_handler.py" ]]
 mkdir -p /workspace
 if [[ ! -e /workspace/micut ]]; then
     ln -s "$volume/micut" /workspace/micut
 fi
 [[ "$(readlink -f /workspace/micut)" == "$(readlink -f "$volume/micut")" ]]
-if [[ ! -x "$runtime/worker/bin/python" || "$(cat "$runtime/ai-v2-ready" 2>/dev/null || true)" != '3987ea4-ort126' ]]; then
-    tar -xzf "$volume/micut/runtime-serverless-v2-cuda12.tar.gz" -C /opt
+# Keep the established CUDA 12 environment on 4090; Blackwell needs sm_120.
+runtime_archive="$volume/micut/runtime-serverless-v2-cuda12.tar.zst"
+runtime_marker='3987ea4-ort126'
+if nvidia-smi --query-gpu=name --format=csv,noheader | grep -q 'RTX 5090'; then
+    runtime_archive="$volume/micut/runtime-serverless-v2-blackwell-offline.tar.zst"
+    runtime_marker='3987ea4-ort126-cu130-offline'
+fi
+if [[ ! -x "$runtime/worker/bin/python" || "$(cat "$runtime/ai-v2-ready" 2>/dev/null || true)" != "$runtime_marker" ]]; then
+    tar --zstd -xf "$runtime_archive" -C /opt
 fi
 export PATH="$runtime/node-v22.16.0-linux-x64/bin:$runtime/tools/bin:$PATH"
 export PLAYWRIGHT_BROWSERS_PATH="$runtime/chromium"
@@ -26,14 +33,22 @@ export MICUT_WORK_DIR=/tmp/micut-jobs
 export HF_HOME=/workspace/micut/huggingface
 export TORCH_HOME=/workspace/micut/torch
 export U2NET_HOME=/workspace/micut/u2net
+export CUDA_CACHE_PATH="$volume/micut/cuda-cache"
+mkdir -p "$CUDA_CACHE_PATH"
+# CLIP/ONNX CPU work slows down when it uses every core on a large GPU host.
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4
 export UV_CACHE_DIR=/workspace/micut/uv-cache
 export UV_PYTHON_INSTALL_DIR="$runtime/python"
 export UV_PYTHON="$MICUT_PYTHON"
 export AI_TIMEOUT_SECONDS="${AI_TIMEOUT_SECONDS:-900}"
 export PYTHONPATH="$release"
 mkdir -p "$MICUT_WORK_DIR"
-node /workspace/micut/pipeline/ai/engine/ik/node_modules/playwright/cli.js install-deps chromium
-apt-get install -y --no-install-recommends libegl1 libgles2
+if [[ ! -f "$runtime/.os-deps-installed" ]]; then
+    # The packages were resolved/downloaded in the same base image at build time.
+    # Do not depend on apt mirrors while a request waits for a cold worker.
+    dpkg --auto-deconfigure --install "$volume"/micut/serverless-os-packages/*.deb
+    touch "$runtime/.os-deps-installed"
+fi
 cd "$release"
 if [[ "${MICUT_DEPLOYMENT_CHECK:-0}" == "1" ]]; then
     # Explicit deployment-only fixture, never used by the normal handler.
