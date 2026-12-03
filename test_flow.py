@@ -10,7 +10,7 @@ from datetime import timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-for name in ("DATABASE_URL", "SUPABASE_URL", "SUPABASE_KEY"):
+for name in ("DATABASE_URL", "SUPABASE_URL", "SUPABASE_KEY", "AI_EXECUTION_MODE"):
     os.environ.pop(name, None)  # 항상 내 PC 모드(SQLite, 폴더)로 시험한다.
 tmp = tempfile.mkdtemp()
 shutil.copytree(ROOT / "contracts", Path(tmp) / "contracts")
@@ -81,7 +81,7 @@ for card_id in ("kiss", None):
     (out / "result.json").write_text(json.dumps({"card_id": card_id}), encoding="utf-8")
     assert fake_ai.read_card_id(out) == card_id
 # 인물 선택 전의 흐름 테스트는 사람이 없는 사진으로 한다 (선택 없이 바로 done). 인물 선택은 아래에서 따로.
-fake_people = fake_ai.detect_people
+fake_people = lambda photo: People.model_validate(fake_ai.FAKE_PEOPLE)
 fake_ai.detect_people = lambda photo: People(status="no_person", people=[])
 
 

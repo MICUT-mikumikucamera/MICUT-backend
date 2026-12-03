@@ -1,0 +1,10 @@
+# Install into the existing geo environment; preserve its CUDA torch/numpy pins.
+moge @ git+https://github.com/microsoft/MoGe.git@07444410f1e33f402353b99d6ccd26bd31e469e8
+einops==0.8.2
+roma==1.8.0
+smplx==0.1.28
+trimesh==5.2.2
+opencv-python-headless==5.1.0.95
+rembg[gpu]==2.0.88
+# 1.27+ defaults to CUDA 13; this deployment image/runtime uses CUDA 12.
+onnxruntime-gpu==1.26.0

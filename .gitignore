@@ -1,6 +1,11 @@
 .venv/
 __pycache__/
 .env
+.env.*
+!.env.example
+deploy/.gpu.env
+.build-cache/
+deploy/micut-ai.bundle
 micut.db
 uploads/
 results/

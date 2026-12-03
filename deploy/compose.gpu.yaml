@@ -1,0 +1,25 @@
+services:
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.gpu
+      target: runtime
+    image: micut-ai-v1:local
+    env_file: .gpu.env
+    gpus: all
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    volumes:
+      - ai-runs:/opt/micut/ai/runs
+      - ai-cache:/workspace
+      - clip-cache:/opt/micut/ai/human/models/clip
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+volumes:
+  ai-runs:
+  ai-cache:
+  clip-cache:

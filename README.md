@@ -2,6 +2,8 @@
 
 미컷 앱 연결 백엔드 (FastAPI). 사진 접수, 상태 조회, 재시도, discard API를 제공해요.
 
+- **데모 전용 GPU 서버리스**: [Runpod 설정·백엔드 연결·데모 켜기/끄기](docs/GPU_DEPLOYMENT.md). Render는 `AI_EXECUTION_MODE=serverless`로 실행하고, `AI_DEMO_UNTIL`까지 새 AI 요청을 받아요. GPU 작업자는 요청이 없으면 0개로 줄어들어요.
+
 - API 명세: [docs/API.md](docs/API.md)
 - 데이터 계약: [contracts/](contracts/) (작업 상태, 응답 예시, 에러 코드)
 
@@ -98,4 +100,8 @@ python test_flow.py
 | `store.py` | 작업 기록 저장 (Supabase PostgreSQL, 없으면 SQLite) |
 | `files.py` | 사진 저장 (Supabase Storage, 없으면 `uploads/`·`results/` 폴더) |
 | `errors.py` | 모든 실패 응답을 `contracts/error_codes.json` 모양으로 통일 |
-| `fake_ai.py` | **AI 연결 전 시연용 가짜 처리.** 실제 AI는 여기와 `routers/jobs.py`의 `TODO(박유진)` 자리에 붙어요 |
+| `fake_ai.py` | AI v1 사람 인식·합성·다시 뽑기 실행 및 결과 저장 |
+| `worker.py` | 공유 DB 대기열에서 AI 작업을 가져오는 GPU 작업자 |
+| `ai_dispatch.py` | 로컬 실행과 별도 GPU 작업자 실행 전환 |
+| `serverless_dispatch.py` | 접수한 작업을 Runpod에 전달하고 재시작·GPU 실패를 복구 |
+| `serverless_handler.py` | Runpod 요청 하나당 정확히 해당 AI 작업 한 개 실행 |
