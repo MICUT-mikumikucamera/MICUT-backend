@@ -74,6 +74,22 @@ flutter run --dart-define=API_BASE_URL=https://micut-backend.onrender.com
 
 ## 확인
 
+### 촬영 시 GPU 예열
+
+앱의 촬영 화면에서 `POST /api/v1/ai/warmup`을 호출하면 사진 작업과 별도로 GPU와 모델을
+미리 준비합니다. 기존 `X-Device-Id` 또는 로그인 인증을 사용하며, `AI_EXECUTION_MODE=serverless`와
+`AI_DEMO_UNTIL` 설정을 그대로 따릅니다. 데모 OFF이면 `503 DEMO_CLOSED`입니다.
+앱 시작·복귀 시의 `/health` 호출만으로는 GPU가 켜지지 않습니다.
+
+예열은 DB의 `ai_warmup_state` 한 행으로 전역 중복을 방지하고 최소 60초 간격으로 제한합니다.
+테이블은 시작 시 자동 생성하고 RLS를 활성화하므로 기존과 동일하게 테이블 소유자 또는
+BYPASSRLS 서버 계정이 필요합니다. 사진 작업이 대기·실행 중이면 예열을 생략합니다.
+예열 요청은 최대 180초의 유효 기간, 60초의 실행 제한과 낮은 우선순위를 가지며 자동 재시도하지 않습니다.
+사진·결과·AI 작업 레코드는 만들지 않습니다. GPU 이미지의 예열 handler를 먼저 배포한 후 이 API와 앱을 배포합니다.
+
+Runpod Min 0 / Max 1 / 유휴 120초를 유지합니다. 촬영을 취소해도 시작된 GPU의 초기화·예열·유휴 비용은
+발생할 수 있습니다. 이는 촬영·사진 선택 시간과 GPU 기동을 겹치는 개선이며 GPU 배정 시간을 없애지는 않습니다.
+
 ```powershell
 python test_flow.py
 ```

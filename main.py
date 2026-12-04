@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import errors
 import files
 from ai_dispatch import validate_mode
-from routers import auth, collection, jobs
+from routers import ai, auth, collection, jobs
 
 validate_mode()
 
@@ -34,6 +34,7 @@ errors.register(app)
 app.include_router(jobs.router)
 app.include_router(collection.router)
 app.include_router(auth.router)
+app.include_router(ai.router)
 files.mount(app)
 
 

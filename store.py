@@ -25,6 +25,7 @@ TABLES = [CREATE_TABLE, CREATE_ACQUISITIONS, CREATE_USERS, CREATE_SESSIONS]
 
 CREATE_TASKS = "CREATE TABLE IF NOT EXISTS ai_tasks (job_id TEXT PRIMARY KEY, attempt INTEGER NOT NULL, kind TEXT NOT NULL, candidate TEXT, token TEXT, started_at TEXT)"
 CREATE_DELIVERIES = "CREATE TABLE IF NOT EXISTS ai_deliveries (job_id TEXT PRIMARY KEY, attempt INTEGER NOT NULL, kind TEXT NOT NULL, request_id TEXT NOT NULL)"
+CREATE_WARMUP = "CREATE TABLE IF NOT EXISTS ai_warmup_state (name TEXT PRIMARY KEY, lease TEXT, next_allowed_at TEXT NOT NULL, request_id TEXT)"
 
 if DATABASE_URL:
     from psycopg_pool import ConnectionPool
@@ -61,13 +62,14 @@ else:
     PARAM = "?"
 
 with connection() as db:
-    for sql in [*TABLES, CREATE_TASKS, CREATE_DELIVERIES]:
+    for sql in [*TABLES, CREATE_TASKS, CREATE_DELIVERIES, CREATE_WARMUP]:
         db.execute(sql)
     if DATABASE_URL:
         # Supabase exposes public tables through its data API. Only the server's
         # table owner / BYPASSRLS role should be able to access queue tokens.
         db.execute("ALTER TABLE ai_tasks ENABLE ROW LEVEL SECURITY")
         db.execute("ALTER TABLE ai_deliveries ENABLE ROW LEVEL SECURITY")
+        db.execute("ALTER TABLE ai_warmup_state ENABLE ROW LEVEL SECURITY")
     db.execute("CREATE INDEX IF NOT EXISTS ai_tasks_ready_idx ON ai_tasks (token, job_id)")
 
 
