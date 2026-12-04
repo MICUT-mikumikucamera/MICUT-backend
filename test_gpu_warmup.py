@@ -52,7 +52,7 @@ class WarmupTests(unittest.TestCase):
         payload = api.call_args.kwargs["json"]
         self.assertEqual(set(payload["input"]), {"kind", "start_before"})
         self.assertEqual(payload["input"]["kind"], "warmup")
-        self.assertTrue(payload["policy"]["lowPriority"])
+        self.assertFalse(payload["policy"]["lowPriority"])
         self.assertLessEqual(payload["policy"]["ttl"], 180000)
         self.assertEqual(payload["policy"]["executionTimeout"], 60000)
         save.assert_not_called()
@@ -65,6 +65,12 @@ class WarmupTests(unittest.TestCase):
                 results = list(pool.map(lambda _: warmup.prepare(), range(8)))
         self.assertEqual(api.call_count, 1)
         self.assertTrue(all(r["status"] == "warming" for r in results))
+
+    def test_expiring_demo_does_not_submit_a_too_short_ttl(self):
+        with patch.dict(os.environ, AI_DEMO_UNTIL=(datetime.now(timezone.utc) + timedelta(seconds=9)).isoformat()), \
+                patch.object(warmup, "api") as api:
+            self.assertEqual(self.post().json()["status"], "unavailable")
+        api.assert_not_called()
 
     def test_cooldown_survives_module_restart(self):
         with patch.object(warmup, "api", return_value={"id": "warm-1"}):

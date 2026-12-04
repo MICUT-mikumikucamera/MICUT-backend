@@ -66,11 +66,15 @@ def prepare():
         now = datetime.now(timezone.utc)
         until = min(demo_deadline(), now + timedelta(seconds=TTL_SECONDS))
         ttl = int((until - now).total_seconds() * 1000)
-        if ttl <= 0:
+        # Runpod rejects TTLs below ten seconds. Do not wake a GPU for a demo
+        # that is already ending.
+        if ttl < 10000:
             return {"status": "unavailable"}
         result = api("POST", "run", json={
             "input": {"kind": "warmup", "start_before": until.isoformat()},
-            "policy": {"executionTimeout": 60000, "ttl": ttl, "lowPriority": True},
+            # lowPriority=True never scales workers up, so it cannot wake a
+            # scale-to-zero endpoint. Existing photo work is checked above.
+            "policy": {"executionTimeout": 60000, "ttl": ttl, "lowPriority": False},
         })
         request_id = result["id"]
         if not isinstance(request_id, str) or not request_id:
