@@ -43,6 +43,18 @@ def load(folder: str, name: str) -> bytes:
     return (Path(folder) / name).read_bytes()
 
 
+def sign_upload(name: str) -> str:
+    response = client.post(f"/upload/sign/{BUCKET}/uploads/{name}", json={})
+    response.raise_for_status()
+    return f"{SUPABASE_URL}/storage/v1{response.json()['url']}"
+
+
+def upload_size(name: str) -> int:
+    response = client.head(f"/{BUCKET}/uploads/{name}")
+    response.raise_for_status()
+    return int(response.headers["Content-Length"])
+
+
 def delete(folder: str, name: str) -> None:
     if SUPABASE_URL:
         # 없는 파일을 지워도 Supabase는 성공으로 응답한다.

@@ -11,6 +11,8 @@ from httpx import HTTPError
 
 import files
 import store
+from errors import AppError
+from upload_validation import validate_photo
 from routers import collection
 from errors import CODES
 from schemas import MAX_ATTEMPTS, JobError, JobResult, People, Person
@@ -133,7 +135,15 @@ def run(job_id: str) -> None:
         return
 
     try:
-        people = job.people or detect_people(files.load("uploads", Path(job.photo).name))
+        if job.people:
+            people = job.people
+        else:
+            photo = files.load("uploads", Path(job.photo).name)
+            validate_photo(photo, job.capture)
+            people = detect_people(photo)
+    except AppError as exc:
+        finish(job_id, attempt, JobError(code=exc.code, **CODES[exc.code]))
+        return
     except (OSError, ValueError, HTTPError):
         finish(job_id, attempt, JobError(code="INTERNAL_ERROR", message="사람 인식을 실행할 수 없어요.", retryable=True))
         return
